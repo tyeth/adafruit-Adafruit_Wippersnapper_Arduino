@@ -14,7 +14,8 @@ inputs and sensors.
 Exercises:
 - `src/components/checkin/model.cpp::cbSetupResponse()`
 - `src/components/checkin/model.cpp::cbDigitalAdds()`, `cbAnalogAdds()`,
-  `cbServoAdds()`, `cbPWMAdds()`, `cbDs18x20Adds()`, `cbI2cAdds()`
+  `cbServoAdds()`, `cbPWMAdds()`, `cbPixelsAdds()`, `cbDs18x20Adds()`,
+  `cbUartAdds()`, `cbI2cAdds()`
 - `src/wippersnapper.cpp::handleCheckinResponse()`
 """
 
@@ -28,6 +29,8 @@ import pytest
 import hil_board_utils
 import hil_protomq
 import i2c_helpers as i2c
+import pixels_helpers as px
+import uart_helpers as uart
 from hil_sensors import FAST, MUX_SENSORS, SENSORS
 from i2c_helpers import INTERVAL_LATE, PERIOD as I2C_PERIOD
 
@@ -76,6 +79,14 @@ I2C_DEVICE = "bme688"
 # between boots
 UNPLUGGED_ADDRESS = 0x76
 UNPLUGGED_ERROR = "Failed to initialize driver, check wiring + address!"
+# Pixels: the colors written to a strand added during checkin, 0xWWRRGGBB
+PIXELS_RED = 0x00FF0000
+PIXELS_GREEN = 0x0000FF00
+# UART: how long the PMS5003 may take to publish an event holding
+# readings, skipping those whose reads all failed while it warms up (as
+# test_uart_pms5003.py), and how often to poll the broker
+UART_DATA_TIMEOUT = 180
+UART_POLL_INTERVAL = 0.5
 
 
 def _power_on(board, power):
@@ -180,6 +191,10 @@ def _expect_ds18x20(serial):
     serial.expect(r"^\[ds18x\] New Sensor Added!$", timeout=5)
 
 
+def _expect_pixels(serial, strand):
+    px.expect_added(serial, strand, timeout=5)
+
+
 def _expect_mux(serial):
     # InitMux() prints no newline on success
     serial.expect(r"\[i2c\] Initializing MUX driver\.\.\.", timeout=5,
@@ -274,6 +289,21 @@ def _assert_ds18x20(protomq, uid, pin):
         f"expected {CELSIUS} {TEMP_RANGE}, got {value}: {event}")
 
 
+def _assert_pixels_lit(hil_camera, color_name):
+    """The camera sees the strand lit in color_name."""
+    capture = hil_camera()
+    log.info("%s saw %s (%s)", capture["model"],
+             capture["result"]["neopixel"], capture["image"])
+    assert capture["result"]["neopixel"] == {
+        "pixels_power_status": "on", "pixels_color": color_name}, capture
+
+
+def _assert_uart(protomq, uid, add):
+    """The PMS5003 publishes an event holding its readings."""
+    uart.expect_event(protomq, uid, add, UART_DATA_TIMEOUT,
+                      interval=UART_POLL_INTERVAL, with_data=True)
+
+
 def _assert_i2c_events(protomq, uid, sensors):
     """A full i2c.Event from each (dev, types, value_range, space)."""
     for dev, types, value_range, space in sensors:
@@ -353,6 +383,74 @@ def test_checkin_adds_ds18x20(board, secrets_name, flashed_board, serial,
 
     # --- Assert -------------------------------------------------------
     _assert_ds18x20(protomq, uid, onewire_pin)
+    _assert_no_component_errors(protomq, uid)
+
+
+def _run_adds_pixels(serial, protomq, checkin, strand, hil_camera):
+    """Check in with an Add for strand, then light it with a pixels.Write:
+    the controller has it, on the pins the Add gave."""
+    # --- Arrange / Act ------------------------------------------------
+    uid = checkin({"pixelsAdds": [px.add_msg(strand)]},
+                  lambda: _expect_pixels(serial, strand))
+
+    # --- Assert -------------------------------------------------------
+    # pixels.Write of red -> "[pixels]: Filling strand!"
+    px.write(serial, protomq, uid, strand, PIXELS_RED)
+    _assert_pixels_lit(hil_camera, "red")
+    _assert_no_component_errors(protomq, uid)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_checkin_adds_neopixel(board, secrets_name, flashed_board, serial,
+                               protomq, neopixel_strand, hil_camera,
+                               checkin):
+    _run_adds_pixels(serial, protomq, checkin, neopixel_strand, hil_camera)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_checkin_adds_dotstar(board, secrets_name, flashed_board, serial,
+                              protomq, dotstar_strand, hil_camera, checkin):
+    _run_adds_pixels(serial, protomq, checkin, dotstar_strand, hil_camera)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_bug_checkin_pixels_add_initial_write(board, secrets_name,
+                                              flashed_board, serial, protomq,
+                                              neopixel_strand, hil_camera,
+                                              checkin):
+    """
+    pixels.proto: an Add's write is an "Optional initial write for a
+    strand of pixels, used during check-in". Handle_Pixels_Add() doesn't
+    read it, so a strand added during checkin stays unlit until the
+    broker sends a pixels.Write.
+    """
+    # --- Arrange / Act ------------------------------------------------
+    # The checkin.Response adds the strand with an initial write of red,
+    # and the broker sends no pixels.Write after
+    strand = neopixel_strand
+    uid = checkin({"pixelsAdds": [px.add_msg(strand, color=PIXELS_RED)]},
+                  lambda: _expect_pixels(serial, strand))
+
+    # --- Assert -------------------------------------------------------
+    _assert_pixels_lit(hil_camera, "red")
+    _assert_no_component_errors(protomq, uid)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_checkin_adds_uart(board, secrets_name, flashed_board, serial,
+                           protomq, uart_pins, component_definition,
+                           checkin):
+    # --- Arrange ------------------------------------------------------
+    pin_rx, pin_tx = uart_pins
+    add = uart.add_msg(component_definition("uart", uart.NAME), pin_rx,
+                       pin_tx)
+
+    # --- Act ----------------------------------------------------------
+    # drvUartPm25::begin() waits for the sensor to boot, inside checkin
+    uid = checkin({"uartAdds": [add]}, lambda: uart.expect_added(serial))
+
+    # --- Assert -------------------------------------------------------
+    _assert_uart(protomq, uid, add)
     _assert_no_component_errors(protomq, uid)
 
 
@@ -447,19 +545,37 @@ def _all_i2c(i2c_devices, i2c_address_space, i2c_mux, component_definition):
     return sensors
 
 
-def _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
-                  pulse_pin, onewire_pin, i2c_devices, i2c_address_space,
-                  i2c_mux, component_definition, checkin, dac_probe=None,
-                  analog_pin=None):
+def _optional_fixture(request, name):
+    """The fixture name's value, or None if it skips the test (the board
+    entry has no probe for it)."""
+    try:
+        return request.getfixturevalue(name)
+    except pytest.skip.Exception:
+        log.info("no %s on this bench, leaving it out", name)
+        return None
+
+
+def _run_adds_all(request, board_definition, serial, protomq, probe,
+                  pulse_probe, pulse_pin, onewire_pin, i2c_devices,
+                  i2c_address_space, i2c_mux, component_definition, checkin,
+                  dac_probe=None, analog_pin=None):
     """Check in with an Add for everything the board entry's probes say is
     wired to the DUT, and check each component works. Without dac_probe
-    and analog_pin, the analog Add and its check are left out."""
+    and analog_pin, the analog Add and its check are left out; the pixel
+    strands and the UART sensor are left out if the entry has no probe
+    for them."""
     # --- Arrange ------------------------------------------------------
     # The pwm_input pin is a PWM output here, not a servo: it's the only
     # pin the pulse probe measures. The mux's Add comes before the sensors
     # on its channels. Slow sensors (minutes of warm-up) are only checked
     # to initialize.
     with_analog = analog_pin is not None
+    strands = [s for s in (_optional_fixture(request, "neopixel_strand"),
+                           _optional_fixture(request, "dotstar_strand"))
+               if s is not None]
+    uart_pins = _optional_fixture(request, "uart_pins")
+    uart_add = (uart.add_msg(component_definition("uart", uart.NAME),
+                             *uart_pins) if uart_pins is not None else None)
     sensors = _all_i2c(i2c_devices, i2c_address_space, i2c_mux,
                        component_definition)
     mux_add = {"descriptor": i2c.mux_descriptor(i2c_address_space, i2c_mux),
@@ -467,12 +583,14 @@ def _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
     adds = {"digitalAdds": [_digital_out_add(), _digital_in_add()]}
     if with_analog:
         adds["analogAdds"] = [_analog_add(analog_pin)]
-    adds.update({
-        "pwmAdds": [_pwm_add(pulse_pin)],
-        "ds18x20Adds": [_ds18x20_add(onewire_pin)],
-        "i2cAdds": [mux_add] + [i2c.add_msg(dev, space, types)
-                                for dev, types, _, space, _ in sensors],
-    })
+    adds["pwmAdds"] = [_pwm_add(pulse_pin)]
+    if strands:
+        adds["pixelsAdds"] = [px.add_msg(strand) for strand in strands]
+    adds["ds18x20Adds"] = [_ds18x20_add(onewire_pin)]
+    if uart_add is not None:
+        adds["uartAdds"] = [uart_add]
+    adds["i2cAdds"] = [mux_add] + [i2c.add_msg(dev, space, types)
+                                   for dev, types, _, space, _ in sensors]
     log.info("componentAdds: %s", adds)
 
     def expect_adds():
@@ -483,7 +601,11 @@ def _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
         if with_analog:
             _expect_analog(serial, analog_pin)
         _expect_pwm(serial, pulse_pin)
+        for strand in strands:
+            _expect_pixels(serial, strand)
         _expect_ds18x20(serial)
+        if uart_add is not None:
+            uart.expect_added(serial)
         _expect_mux(serial)
         for dev, _, _, _, _ in sensors:
             i2c.expect_driver_initialized(serial, dev)
@@ -504,30 +626,38 @@ def _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
     _assert_i2c_events(protomq, uid, [(dev, types, value_range, space)
                                       for dev, types, value_range, space, fast
                                       in sensors if fast])
+    # Each strand takes a pixels.Write; what it shows is checked by the
+    # single-strand tests, which photograph it
+    for strand in strands:
+        px.write(serial, protomq, uid, strand, PIXELS_GREEN)
+    # Last: the PMS5003 can take minutes to publish readings
+    if uart_add is not None:
+        _assert_uart(protomq, uid, uart_add)
     _assert_no_component_errors(protomq, uid)
 
 
 @pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
-def test_checkin_adds_all(board, board_definition, secrets_name,
+def test_checkin_adds_all(request, board, board_definition, secrets_name,
                           flashed_board, serial, protomq, probe, dac_probe,
                           analog_pin, pulse_probe, pulse_pin, onewire_pin,
                           i2c_devices, i2c_address_space, i2c_mux,
                           component_definition, checkin):
-    _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
+    _run_adds_all(request, board_definition, serial, protomq, probe, pulse_probe,
                   pulse_pin, onewire_pin, i2c_devices, i2c_address_space,
                   i2c_mux, component_definition, checkin,
                   dac_probe=dac_probe, analog_pin=analog_pin)
 
 
 @pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
-def test_checkin_adds_all_without_dac(board, board_definition, secrets_name,
-                                      flashed_board, serial, protomq, probe,
-                                      pulse_probe, pulse_pin, onewire_pin,
-                                      i2c_devices, i2c_address_space, i2c_mux,
+def test_checkin_adds_all_without_dac(request, board, board_definition,
+                                      secrets_name, flashed_board, serial,
+                                      protomq, probe, pulse_probe, pulse_pin,
+                                      onewire_pin, i2c_devices,
+                                      i2c_address_space, i2c_mux,
                                       component_definition, checkin):
     """As test_checkin_adds_all, without the analog input, for a bench
     whose DAC isn't wired to the DUT."""
-    _run_adds_all(board_definition, serial, protomq, probe, pulse_probe,
+    _run_adds_all(request, board_definition, serial, protomq, probe, pulse_probe,
                   pulse_pin, onewire_pin, i2c_devices, i2c_address_space,
                   i2c_mux, component_definition, checkin)
 

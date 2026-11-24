@@ -53,6 +53,7 @@ wired to the DUT's pins, one probe per role, each with a hardware `type`:
   "onewire_sensor": { "type": "ds18b20", "pin": "D33" },
   "uart_sensor": { "type": "pms5003", "pin_rx": "D7", "pin_tx": "D8" },
   "neopixel_strand": { "type": "neopixel", "pin": "D26", "num": 10, "ordering": "RGBW" },
+  "dotstar_strand": { "type": "dotstar", "pin_data": "D19", "pin_clock": "D5", "num": 8, "ordering": "BRG" },
   "i2c_bus": { "type": "i2c_devices", "port": 0, "addresses": ["0x77"] }
 }
 ```
@@ -91,6 +92,12 @@ wired to the DUT's pins, one probe per role, each with a hardware `type`:
   (e.g. `D26` for the Feather ESP32 V2's `A0`, not `A0`). The data line
   is on `pin`. `num` (default `1`) is the pixel count, `ordering` the color
   order: `GRB`, `GRBW`, `RGB`, `RGBW` or `BRG`.
+- `dotstar_strand` (`dotstar`): the `pixels/` tests drive a DotStar
+  strand wired to the DUT, not to this host. Pins are named as for
+  `neopixel_strand`: the data line is on `pin_data`, the clock on
+  `pin_clock` (e.g. `D19`/`D5`, the Feather ESP32 V2's MOSI/SCK). `num`
+  (default `1`) is the pixel count, `ordering` the color order: `GRB`,
+  `RGB`, `BRG` (the DotStar default), `GBR` or `BGR`.
 - `i2c_bus` (`i2c_devices`): the `i2c/` tests probe the I2C devices wired
   to the DUT, not to this host. `port` is the `i2cPortId` in the board's
   Wippersnapper_Boards `definition.json`, whose `SCL`/`SDA` give the pins
