@@ -30,20 +30,38 @@ def gpio(pin):
     return int(pin[1:])
 
 
-def add(serial, protomq, uid, strand, brightness=BRIGHTNESS):
-    """Send a pixels.Add for strand and expect the DUT to add it."""
+def add_msg(strand, brightness=BRIGHTNESS, color=None):
+    """A pixels.Add for strand; with color, its optional initial Write."""
     msg = {"type": strand.type, "num": strand.num,
            "ordering": strand.ordering, "brightness": brightness,
            "pinData": strand.pin}
-    protomq.publish(uid, {"pixels": {"add": msg}})
-    protomq.expect_b2d_message(uid, "pixels.add", match=msg, timeout=5)
-    # AddNeoPixel() logs without a newline, then Handle_Pixels_Add() logs
-    # on the same line
-    serial.expect(rf"\[pixels\] Added NeoPixel strand on pin "
-                  rf"{gpio(strand.pin)}\b", timeout=CHECKIN_TIMEOUT,
-                  partial=True)
+    if strand.pin_clock is not None:
+        msg["pinDotstarClock"] = strand.pin_clock
+    if color is not None:
+        msg["write"] = {"pinData": strand.pin, "color": color}
+    return msg
+
+
+def expect_added(serial, strand, timeout=CHECKIN_TIMEOUT):
+    """Expect the DUT to log that it added strand."""
+    # AddNeoPixel()/AddDotStar() log without a newline, then
+    # Handle_Pixels_Add() logs on the same line
+    if strand.pin_clock is None:
+        added = rf"\[pixels\] Added NeoPixel strand on pin {gpio(strand.pin)}\b"
+    else:
+        added = (rf"\[pixels\] Added DotStar strand on pin {gpio(strand.pin)}"
+                 rf" and clock pin {gpio(strand.pin_clock)}\b")
+    serial.expect(added, timeout=timeout, partial=True)
     serial.expect(rf"\[pixels\]: Added strand on Pin {strand.pin}\b",
                   timeout=5, partial=True)
+
+
+def add(serial, protomq, uid, strand, brightness=BRIGHTNESS):
+    """Send a pixels.Add for strand and expect the DUT to add it."""
+    msg = add_msg(strand, brightness)
+    protomq.publish(uid, {"pixels": {"add": msg}})
+    protomq.expect_b2d_message(uid, "pixels.add", match=msg, timeout=5)
+    expect_added(serial, strand)
 
 
 def write(serial, protomq, uid, strand, color):

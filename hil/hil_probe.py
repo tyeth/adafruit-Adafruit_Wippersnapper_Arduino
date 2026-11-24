@@ -71,7 +71,8 @@ PROBE_TYPES = {"digital_gpio": ("mcp23017_gpio",), "pwm_input": ("pi_gpio",),
                "analog_input": ("mcp4728_dac",),
                "onewire_sensor": ("ds18b20",), "i2c_bus": ("i2c_devices",),
                "uart_sensor": ("pms5003",), 
-               "neopixel_strand": ("neopixel",)}
+               "neopixel_strand": ("neopixel",),
+               "dotstar_strand": ("dotstar",)}
 EXPANDER_PINS = 16
 EXPANDER_PIN_RE = re.compile(r"^GP([AB])([0-7])$")
 # A DUT digital pin name as the broker sends it; the firmware's
@@ -140,6 +141,9 @@ def uart_sensor_pins(config):
 # pixels.proto without the "O_" prefix: those GetStrandOrderNeoPixel()
 # maps (it maps any other to its default)
 NEOPIXEL_ORDERINGS = ("GRB", "GRBW", "RGB", "RGBW", "BRG")
+# Those GetStrandOrderDotStar() maps (it maps any other to BRG, the
+# DotStar default in pixels.proto)
+DOTSTAR_ORDERINGS = ("GRB", "RGB", "BRG", "GBR", "BGR")
 
 
 def _strand_pin(role, config, key, example):
@@ -173,6 +177,21 @@ def neopixel_strand(config):
     _check_type(role, config)
     pin = _strand_pin(role, config, "pin", "D26")
     return (pin, *_strand_num_ordering(role, config, NEOPIXEL_ORDERINGS))
+
+
+def dotstar_strand(config):
+    """The DUT data and clock pins, pixel count and color ordering of a
+    dotstar_strand probe's strand, as the broker names them:
+    (pin_data, pin_clock, num, ordering), e.g. ("D19", "D5", 8, "O_BRG")."""
+    role = "dotstar_strand"
+    _check_type(role, config)
+    pin_data = _strand_pin(role, config, "pin_data", "D19")
+    pin_clock = _strand_pin(role, config, "pin_clock", "D5")
+    if pin_data == pin_clock:
+        raise ProbeError(f"{role} probe 'pin_data' and 'pin_clock' must "
+                         f"differ, both are {pin_data!r}")
+    return (pin_data, pin_clock,
+            *_strand_num_ordering(role, config, DOTSTAR_ORDERINGS))
 
 
 # The 7-bit I2C addresses a device can have; the rest are reserved, and the

@@ -538,18 +538,47 @@ class PixelStrand:
     pin: str               # the DUT data pin the broker sends, e.g. "D26"
     num: int               # pixels on the strand
     ordering: str          # a pixels.proto Order, e.g. "O_RGBW"
+    pin_clock: str = None  # a DotStar's clock pin, e.g. "D5"; None for NeoPixels
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_makereport(item, call):
+    """Stash each phase's report on the item, so fixtures can tell in
+    teardown whether the test failed."""
+    rep = yield
+    setattr(item, f"rep_{rep.when}", rep)
+    return rep
 
 
 @pytest.fixture
-def hil_camera():
+def hil_camera(request):
     """Photographs the DUT with this host's Pi camera and has a vision
-    model report what the NeoPixel strand shows: a function taking no
+    model report what the pixel strand shows: a function taking no
     arguments that returns hil_camera.capture()'s envelope. Needs
     OPENAI_API_KEY; $HIL_CAMERA_ROI crops to the strand (see
-    hil/hil_camera.py)."""
+    hil/hil_camera.py). When the test ends its captures (each photo and
+    its .json) are deleted, unless it failed, so they're kept for
+    debugging."""
     if not os.environ.get("OPENAI_API_KEY"):
         pytest.fail("hil_camera needs OPENAI_API_KEY", pytrace=False)
-    return _hil_camera.capture
+    images = []
+
+    def capture(*args, **kwargs):
+        envelope = _hil_camera.capture(*args, **kwargs)
+        images.append(_hil_camera.HERE / envelope["image"])
+        return envelope
+
+    yield capture
+
+    failed = any(getattr(getattr(request.node, f"rep_{when}", None),
+                         "failed", False) for when in ("setup", "call"))
+    if failed:
+        log.info("test failed, keeping %d captures", len(images))
+        return
+    for image in images:
+        image.unlink(missing_ok=True)
+        image.with_suffix(".json").unlink(missing_ok=True)
+    log.info("deleted %d captures", len(images))
 
 
 @pytest.fixture
@@ -562,6 +591,18 @@ def neopixel_strand(board):
     except hil_probe.ProbeError as e:
         pytest.fail(f"board '{board.name}': {e}", pytrace=False)
     return PixelStrand("T_NEOPIXEL", pin, num, ordering)
+
+
+@pytest.fixture
+def dotstar_strand(board):
+    """The DotStar strand the board entry's dotstar_strand probe says is
+    wired to the DUT; skips the test if the entry has none."""
+    config = _probe_config(board, "dotstar_strand")
+    try:
+        pin_data, pin_clock, num, ordering = hil_probe.dotstar_strand(config)
+    except hil_probe.ProbeError as e:
+        pytest.fail(f"board '{board.name}': {e}", pytrace=False)
+    return PixelStrand("T_DOTSTAR", pin_data, num, ordering, pin_clock)
 
 
 @dataclass(frozen=True)
