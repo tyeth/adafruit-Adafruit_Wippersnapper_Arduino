@@ -45,7 +45,9 @@ WRITE_LOG = (r"\[pwm\] Wrote to pin: {pin}\[pwm\] Message type: 2"
              r"\[pwm\] Payload value: {value}\b")
 
 # How far the first period at a new duty may come before the write's printf line.
-WRITE_LATENCY_BOUND = -0.010
+# The line reaches the host ~10.8ms after ledcWrite() on the Feather ESP32 V2,
+# ~7ms to send it at 115200 baud plus the USB-UART bridge's buffering
+WRITE_LATENCY_BOUND = -0.012
 # How long to keep recording after the write's printf line
 RECORD_AFTER_WRITE = 0.3
 # Maximum number of pulses to record after the write's printf line

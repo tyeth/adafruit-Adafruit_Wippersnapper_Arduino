@@ -11,12 +11,12 @@
   "system_tests": ["provisioning/", "network/", "mqtt/"],
   "skip_tests": [],
   "probes": {
-    "digital_gpio": { "type": "mcp23017_gpio", "address": "0x20", "pin_map": { "D14": "GPA0", "D32": "GPA1", "D27": "GPA2" } },
-    "pwm_input": { "type": "pi_gpio", "pin_map": { "D27": "D16" } },
+    "digital_gpio": { "type": "mcp23017_gpio", "address": "0x20", "pin_map": { "D14": "GPA1", "D32": "GPA2", "D15": "GPA3", "D33": "GPA4", "D27": "GPA5", "D12": "GPA6", "D13": "GPA7" } },
+    "pwm_input": { "type": "pi_gpio", "pin_map": { "D21": "D16" } },
     "analog_input": { "type": "mcp4728_dac", "address": "0x60", "pin_map": { "A34": "A" } },
-    "onewire_sensor": { "type": "ds18b20", "pin": "D33" },
+    "onewire_sensor": { "type": "ds18b20", "pin": "D26" },
     "uart_sensor": { "type": "pms5003", "pin_rx": "D7", "pin_tx": "D8" },
-    "neopixel_strand": { "type": "neopixel", "pin": "D25", "num": 8, "ordering": "GRB" },
+    "neopixel_strand": { "type": "neopixel", "pin": "D4", "num": 8, "ordering": "GRB" },
     "dotstar_strand": { "type": "dotstar", "pin_data": "D19", "pin_clock": "D5", "num": 8, "ordering": "BRG" },
     "i2c_bus": { "type": "i2c_devices", "port": 0, "addresses": ["0x36", "0x3a", "0x40", "0x4a", "0x53", "0x60", "0x70", "0x77"],
                  "mux": { "type": "pca9546", "address": "0x70", "channels": { "0": ["0x10"], "2": ["0x38"], "3": ["0x38"] } } }

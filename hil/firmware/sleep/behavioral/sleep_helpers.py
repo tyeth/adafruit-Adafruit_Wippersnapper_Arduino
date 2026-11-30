@@ -240,7 +240,7 @@ def log_wake_table(title, rows, extra_headers=()):
 
 # --- ext0 (RTC GPIO level) wake --------------------------------------------
 
-# The DUT pin the digital_gpio probe drives (GPA2): an RTC GPIO, not a
+# The DUT pin the digital_gpio probe drives: an RTC GPIO, not a
 # strapping pin, with internal pulls
 EXT0_PIN = "D27"
 # How long the DUT must stay asleep with the wake pin at its idle level, in

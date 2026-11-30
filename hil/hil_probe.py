@@ -36,6 +36,12 @@ Blinka board pin name.
     pulse_probe = PulseInProbe(entry["probes"]["pwm_input"])
     duty, period_us = pulse_probe.measure("D27", periods=100)
 
+On a Pi 5 the GPIOs are on RP1, behind a PCIe link that drops into ASPM
+L1 when idle. An edge interrupt that has to wake the link is timestamped
+~5.2us late, but one arriving within ~43us of the last isn't, so pulses
+shorter than ~43us read ~5.2us short. While recording, a PulseInProbe
+keeps the link awake with _PcieKeepAlive.
+
 analog_input is a DacProbe: it drives a voltage into the DUT's analog
 input from a channel of an MCP4728 quad DAC on the host's I2C bus.
 pin_map maps a DUT pin name to the DAC channel it's wired to, A-D. The
@@ -60,8 +66,11 @@ DacProbe is made, so this module imports on hosts without them.
 
 import contextlib
 import logging
+import os
 import re
 import statistics
+import subprocess
+import sys
 import threading
 import time
 
@@ -675,10 +684,67 @@ class _EdgeRecorder:
         return [(b[0] - a[0]) / 1000 for a, b in zip(edges, edges[1:])]
 
 
+class _PcieKeepAlive:
+    """Keeps the Pi 5's PCIe link to RP1 out of ASPM L1 by reading an RP1
+    GPIO status register in a tight loop, in a child process pinned to
+    the last CPU (edge IRQs land on CPU0). Reads have no side effects. Does
+    nothing, with a warning, where RP1's GPIO window can't be mapped (not
+    a Pi 5, or no access to /dev/gpiomem0)."""
+
+    # RP1's GPIO register window, which rpi-gpiomem only maps whole
+    DEVICE = "/dev/gpiomem0"
+    WINDOW = 0x30000
+    # The child exits if this process dies, checking after this many reads
+    _SCRIPT = """
+import mmap, os, struct, sys
+ppid = os.getppid()
+os.sched_setaffinity(0, {int(sys.argv[3])})
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_SYNC)
+m = mmap.mmap(fd, int(sys.argv[2]), mmap.MAP_SHARED,
+              mmap.PROT_READ | mmap.PROT_WRITE)
+read = struct.unpack_from
+while os.getppid() == ppid:
+    for _ in range(100000):
+        read("<I", m, 0)  # GPIO0 STATUS
+"""
+
+    def __init__(self):
+        self._proc = None
+        if not os.path.exists(self.DEVICE):
+            log.info("pulse probe: no %s, not keeping a PCIe link awake",
+                     self.DEVICE)
+            return
+        cpu = max(os.sched_getaffinity(0))
+        self._proc = subprocess.Popen(
+            [sys.executable, "-c", self._SCRIPT, self.DEVICE,
+             str(self.WINDOW), str(cpu)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            # Still running after this means it mapped the window
+            _, err = self._proc.communicate(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            log.info("pulse probe: keeping the RP1 PCIe link awake (pid %d, "
+                     "CPU%d)", self._proc.pid, cpu)
+            return
+        log.warning("pulse probe: can't keep the RP1 PCIe link awake, "
+                    "pulses under ~43us will read ~5us short: %s",
+                    err.decode(errors="replace").strip().splitlines()[-1:])
+        self._proc = None
+
+    def stop(self):
+        if self._proc is not None:
+            self._proc.kill()
+            self._proc.wait()
+            self._proc = None
+
+
 class PulseInProbe:
     """Time the DUT's PWM output on host GPIOs from the kernel's edge
     timestamps (gpiod v2 edge events). The host pins are only ever inputs,
     so they never drive the DUT.
+
+    Records with the RP1 PCIe link held awake (_PcieKeepAlive), started
+    by the first recording and stopped by close().
 
     This used to be Blinka's pulseio.PulseIn, whose libgpiod_pulsein helper
     stores pulses in a fixed 1,000-entry array without checking maxlen
@@ -707,6 +773,7 @@ class PulseInProbe:
             self.pin_map[dut] = getattr(board, host)
         # DUT pin -> the _EdgeRecorder start_record() began on it
         self._recordings = {}
+        self._keepalive = None
         log.info("pulse probe: %s", pin_map)
 
     def _line(self, dut_pin):
@@ -720,6 +787,8 @@ class PulseInProbe:
         start_record() began on it."""
         line = self._line(dut_pin)
         self._end_recording(dut_pin)
+        if self._keepalive is None:
+            self._keepalive = _PcieKeepAlive()
         try:
             return _EdgeRecorder(self.CHIP, line, max_edges)
         except OSError as e:
@@ -835,9 +904,12 @@ class PulseInProbe:
             lgpio.gpiochip_close(chip)
 
     def close(self):
-        """End every recording."""
+        """End every recording and stop keeping the PCIe link awake."""
         for dut_pin in list(self._recordings):
             try:
                 self._end_recording(dut_pin)
             except ProbeError as e:
                 log.warning("%s: %s", dut_pin, e)
+        if self._keepalive is not None:
+            self._keepalive.stop()
+            self._keepalive = None
