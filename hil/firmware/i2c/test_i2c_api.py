@@ -36,11 +36,15 @@ Exercises:
 - `src/components/error/handler.cpp::publishComponentError()` (i2c)
 """
 
+import logging
+
 import pytest
 
 import i2c_helpers as i2c
 from i2c_helpers import (CHECKIN_TIMEOUT, FIRST_EVENT_TIMEOUT, INTERVAL_LATE,
                          PERIOD)
+
+log = logging.getLogger("hil.i2c")
 
 
 # The sensor the API tests drive: its driver/component name and address.

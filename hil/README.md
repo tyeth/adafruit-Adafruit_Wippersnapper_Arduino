@@ -64,10 +64,13 @@ wired to the DUT's pins, one probe per role, each with a hardware `type`:
   to, `GPA0`-`GPA7` or `GPB0`-`GPB7`. Check the expander shows up with
   `i2cdetect -y 1`.
 - `pwm_input` (`pi_gpio`): tests that time the DUT's PWM output (`pwm/`)
-  wire it straight to one of this host's GPIOs, measured with
-  `pulseio.PulseIn`. `pin_map` maps a DUT pin to the host's Blinka `board`
-  pin, e.g. `D16` for GPIO16 (header pin 36). `pwm/` tests the first DUT
-  pin in it.
+  wire it straight to one of this host's GPIOs, timed from the kernel's
+  gpiod edge timestamps. `pin_map` maps a DUT pin to the host's Blinka
+  `board` pin, e.g. `D16` for GPIO16 (header pin 36). `pwm/` tests the
+  first DUT pin in it. On a Pi 5, the PCIe link to RP1 (the GPIOs' chip)
+  drops into ASPM L1 when idle. That makes pulses under ~43 µs read ~5.2 µs
+  short, so while recording the probe keeps the link awake by reading an
+  RP1 register in a loop, one CPU core at 100%.
 - `analog_input` (`mcp4728_dac`): tests that feed a voltage into the DUT's
   analog input drive it from a channel of an MCP4728 quad DAC on this host's
   I2C bus. `pin_map` maps a DUT pin to the DAC channel wired to it, `A`-`D`;
@@ -115,9 +118,68 @@ AO-00 (`tests_hil_board_utils/test_ao00_pulsein_selfcheck.py`) measures
 what PulseIn can capture before the `pwm/` tests rely on it. It drives
 GPIO16 from the Pi's own hardware PWM, wired GPIO12 (header pin 32) -> 1 kΩ
 -> GPIO16 (header pin 36), with `dtoverlay=pwm,pin=12,func=4` in
-`/boot/firmware/config.txt`. It reports, per frequency, the missed edges and
-the duty error left after averaging, and the highest frequency with no
-missed edges.
+`/boot/firmware/config.txt`. To drive it from GPIO13, 18 or 19 instead, set
+`HIL_AO00_PWM_GPIO`; the test switches that pin to PWM with `pinctrl`. It
+reports, per frequency and duty (10-75%), the missed edges and the duty
+error left after averaging, and the highest frequency with no missed
+edges.
+
+### Feather ESP32 V2 wiring
+
+How this rig's probes are wired to the `feather_esp32_v2` DUT (its
+`hil-boards.json` entry is the source of truth). Header pins are listed
+top to bottom with the USB-C connector at the top. GPIO34-39 are
+input-only on the ESP32: they can't drive PWM, OneWire or pixels.
+
+#### Left side
+
+| Label | GPIO | Output? | Probe | Host side |
+|---|---|---|---|---|
+| RST | — | — | — | — |
+| 3V | — | — | — | — |
+| NC | — | — | — | — |
+| GND | — | — | — | — |
+| A0 | 26 | ✅ | `onewire_sensor` (DS18B20, 4.7k pull-up) | — |
+| A1 | 25 | ✅ | free | — |
+| A2 | 34 | ❌ input-only | `analog_input` (MCP4728 DAC, `0x60`) | DAC channel A |
+| A3 | 39 | ❌ input-only | free | — |
+| A4 | 36 | ❌ input-only | free | — |
+| A5 | 4 | ✅ | `neopixel_strand` (8 px, GRB) | — |
+| SCK | 5 | ✅ (strapping pin) | `dotstar_strand` clock (8 px, BRG) | — |
+| MOSI | 19 | ✅ | `dotstar_strand` data | — |
+| MISO | 21 | ✅ | `pwm_input` (PulseIn) | Pi GPIO16 (header pin 36) |
+| RX | 7 | ✅ | `uart_sensor` (PMS5003) RX | PMS5003 TX |
+| TX | 8 | ✅ | `uart_sensor` (PMS5003) TX | PMS5003 RX |
+| 37 | 37 | ❌ input-only | free | — |
+
+#### Right side
+
+| Label | GPIO | Output? | Probe | Host side |
+|---|---|---|---|---|
+| BAT | — | — | — | — |
+| EN | — | — | — | — |
+| USB | — | — | — | — |
+| 13 | 13 | ✅ (on-board red LED) | `digital_gpio` | MCP23017 `0x20` GPA7 |
+| 12 | 12 | ✅ (strapping pin) | `digital_gpio` | MCP23017 `0x20` GPA6 |
+| 27 | 27 | ✅ | `digital_gpio` | MCP23017 `0x20` GPA5 |
+| 33 | 33 | ✅ | `digital_gpio` | MCP23017 `0x20` GPA4 |
+| 15 | 15 | ✅ (strapping pin) | `digital_gpio` | MCP23017 `0x20` GPA3 |
+| 32 | 32 | ✅ | `digital_gpio` | MCP23017 `0x20` GPA2 |
+| 14 | 14 | ✅ | `digital_gpio` | MCP23017 `0x20` GPA1 |
+| SCL | 20 | ✅ | `i2c_bus` port 0 (also STEMMA QT) | — |
+| SDA | 22 | ✅ | `i2c_bus` port 0 (also STEMMA QT) | — |
+
+#### Notes
+
+- **Strapping pins (5, 12, 15):** these are safe because every probe on them
+  presents high impedance at reset. The MCP23017 pins are inputs with no pull,
+  and the DotStar clock line is undriven. Don't add a pull-up to GPIO12: it
+  sets the flash voltage to 1.8 V and the board won't boot.
+- **I2C devices** on port 0: `0x36 0x3a 0x40 0x4a 0x53 0x60 0x70 0x77`, plus a
+  PCA9546 mux at `0x70` (ch0: `0x10`, ch2: `0x38`, ch3: `0x38`).
+- **PulseIn self-check** (`tests_hil_board_utils/test_ao00_pulsein_selfcheck.py`)
+  uses a jumper from Pi GPIO12 (or the `HIL_AO00_PWM_GPIO` pin) -> 1 kΩ ->
+  GPIO16. Take that jumper off before running `pwm/`.
 
 ## CI firmware
 
