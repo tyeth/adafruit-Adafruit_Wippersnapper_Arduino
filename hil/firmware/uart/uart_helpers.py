@@ -61,19 +61,22 @@ def expect_added(serial):
 def expect_event(protomq, uid, add, timeout, interval=0.05,
                  with_data=False):
     """Expect the broker to get a uart.event from the device add added:
-    its descriptor the Add's, holding a sensor event per type in the Add,
-    in the Add's order, each a non-negative float. If with_data, skip
-    events holding no sensor events (every read failed) until one does.
+    its descriptor the Add's pinRx only (the firmware names a UART device
+    by its RX pin and leaves pinTx unset on events), holding a sensor
+    event per type in the Add, in the Add's order, each a non-negative
+    float. If with_data, skip events holding no sensor events (every read
+    failed) until one does.
     Polls the broker every interval seconds. Returns when the broker
     received it, in seconds since the epoch, and {type: value}."""
     descriptor = add["descriptor"]
-    match = {"descriptor": {"pinRx": descriptor["pinRx"]}}
+    expected_descriptor = {"pinRx": descriptor["pinRx"]}
+    match = {"descriptor": expected_descriptor}
     if with_data:
         match["events"] = "*"
     event = protomq.expect_d2b_message(uid, "uart.event", match=match,
                                        timeout=timeout, interval=interval)
-    assert event.get("descriptor") == descriptor, (
-        f"expected the event's descriptor to be the Add's {descriptor}, "
+    assert event.get("descriptor") == expected_descriptor, (
+        f"expected the event's descriptor to be {expected_descriptor}, "
         f"got {event.get('descriptor')}: {event}")
     types = add["cfgDevice"]["pm25aqi"]["types"]
     expected = [types[k] for k in sorted(types, key=int)]
