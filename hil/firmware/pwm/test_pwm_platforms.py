@@ -119,6 +119,22 @@ def pwm_pin(pulse_probe):
     return next(iter(pulse_probe.pin_map))
 
 
+# Edge-rate headroom a probe needs over the signal ("a couple of times").
+PROBE_OVERSAMPLE = 2
+
+
+def _require(pulse_probe, frequency):
+    """Skip unless the pwm_input probe can follow a ``frequency`` Hz PWM
+    signal at PROBE_OVERSAMPLE x and time an edge within PROBE_DUTY_ERROR
+    of a period. Probes that declare no capabilities (Brent's own
+    PulseInProbe) are assumed capable; hil_power_bridge's declare theirs."""
+    caps = getattr(pulse_probe, "capabilities", None)
+    why = caps and caps.shortfall(frequency, "digital", PROBE_OVERSAMPLE,
+                                  PROBE_DUTY_ERROR)
+    if why:
+        pytest.skip(f"pwm_input probe can't measure {frequency} Hz: {why}")
+
+
 def _add(serial, protomq, uid, pin, frequency=DEFAULT_FREQUENCY,
          resolution=DEFAULT_RESOLUTION, inverted=False):
     """pwm.Add pin, expect the DUT to attach it with no error."""
@@ -188,6 +204,7 @@ def test_pwm_duty_scan(board, board_definition, secrets_name, flashed_board,
     if resolution not in platform["resolutions"]:
         pytest.skip(f"{platform['name']} doesn't cover {resolution}-bit")
     # --- Arrange ------------------------------------------------------
+    _require(pulse_probe, DEFAULT_FREQUENCY)
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin, resolution=resolution)
 
@@ -207,6 +224,7 @@ def test_pwm_full_scale_and_zero(board, board_definition, secrets_name,
     seen on 2026-12-02 was 6.23%, 255 written at 12-bit), and 0 holds it
     LOW."""
     # --- Arrange ------------------------------------------------------
+    _require(pulse_probe, DEFAULT_FREQUENCY)
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
     _write(serial, protomq, uid, pwm_pin,
@@ -230,6 +248,7 @@ def test_pwm_frequency(board, board_definition, secrets_name, flashed_board,
     if not platform["sets_frequency"]:
         pytest.skip(f"the {platform['name']} core can't set a PWM frequency")
     # --- Arrange ------------------------------------------------------
+    _require(pulse_probe, frequency)
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin, frequency=frequency)
 
@@ -248,6 +267,7 @@ def test_pwm_is_inverted(board, board_definition, secrets_name, flashed_board,
     (off) once attached, a duty of f shows as 1 - f, full scale holds it
     LOW and 0 holds it HIGH."""
     # --- Arrange / Act ------------------------------------------------
+    _require(pulse_probe, DEFAULT_FREQUENCY)
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin, inverted=True)
 
@@ -283,6 +303,7 @@ def test_pwm_esp8266_inverts_only_when_asked(board, board_definition,
         f"wire the pwm_input probe to a pin other than the LED pin "
         f"{ESP8266_LED_PIN}")
     # --- Arrange ------------------------------------------------------
+    _require(pulse_probe, DEFAULT_FREQUENCY)
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
 
