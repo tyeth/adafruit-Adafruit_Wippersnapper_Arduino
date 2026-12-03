@@ -31,11 +31,12 @@ import hil_board_utils
 
 log = logging.getLogger("hil.pwm.platforms")
 
-# The duty contract. None: duty_cycle counts 0..2**resolution at the Add's
-# resolution (migrate-api-v2 since adafruit/Adafruit_Wippersnapper_Arduino#1051).
-# Set to 16 when the firmware takes 0..65535 at every resolution and scales
-# to the chip's own.
-PROTOCOL_DUTY_BITS = None
+# The duty contract: duty_cycle is 0..65535 (16-bit) whatever the pin's
+# resolution, and the firmware scales it to the chip's own
+# (adafruit/Adafruit_Wippersnapper_Arduino#1188,
+# adafruit/Wippersnapper_Protobuf#244). None would mean the old counts at the
+# Add's resolution (adafruit/Adafruit_Wippersnapper_Arduino#1051).
+PROTOCOL_DUTY_BITS = 16
 
 # Maximum time to wait for the DUT to check in, in seconds.
 CHECKIN_TIMEOUT = 30
