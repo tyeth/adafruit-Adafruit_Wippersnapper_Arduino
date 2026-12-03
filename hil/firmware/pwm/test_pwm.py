@@ -82,10 +82,13 @@ def pwm_pin(pulse_probe):
 
 
 def _add(serial, protomq, uid, pin, frequency=DEFAULT_FREQUENCY,
-         resolution=DEFAULT_RESOLUTION):
-    """Send a pwm.Add for pin at frequency and resolution, leaving the
-    inversion and initial write empty, and expect the DUT to attach it."""
+         resolution=DEFAULT_RESOLUTION, inverted=False):
+    """Send a pwm.Add for pin at frequency and resolution, active-low if
+    inverted, leaving the initial write empty, and expect the DUT to
+    attach it."""
     add = {"pin": pin, "frequency": frequency, "resolution": resolution}
+    if inverted:
+        add["isInverted"] = True
     protomq.publish(uid, {"pwm": {"add": add}})
     protomq.expect_b2d_message(uid, "pwm.add", match=add, timeout=5)
 
@@ -209,6 +212,28 @@ def test_pwm_duty_min_max_cycle(board, board_definition, secrets_name,
     # Bottom end: 0 holds the pin LOW with no edges
     _write_duty(serial, protomq, uid, pwm_pin, 0)
     _assert_quiet(pulse_probe, pwm_pin, level=False)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_pwm_inverted(board, board_definition, secrets_name, flashed_board,
+                      serial, power, device_uid, protomq, pulse_probe,
+                      pwm_pin, checkin):
+    """An is_inverted (active-low) pin idles HIGH, logical off, once
+    attached, and a 25% duty drives it 75% HIGH."""
+    # --- Arrange ------------------------------------------------------
+    # DUT checks in
+    uid = checkin()
+
+    # --- Act / Assert -------------------------------------------------
+    # The broker adds the PWM pin at 5 kHz, 12-bit, active-low: attach()
+    # parks it at duty 0, which an inverted pin drives fully HIGH
+    _add(serial, protomq, uid, pwm_pin, inverted=True)
+    _assert_quiet(pulse_probe, pwm_pin, level=True)
+
+    # 25% drives full - 25%: the pin is HIGH 75% of each period
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_25)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_75, DEFAULT_RESOLUTION,
+                DEFAULT_FREQUENCY)
 
 
 def _remove(serial, protomq, uid, pin):
