@@ -405,15 +405,18 @@ def test_pwm_modify(board, board_definition, secrets_name, flashed_board,
     _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION, 2000)
 
 
-def _expect_add_rejected(serial, protomq, uid, pin, frequency):
+def _expect_add_rejected(serial, protomq, uid, pin, frequency,
+                         message="Failed to attach pin"):
     """Send a pwm.Add for pin at frequency, 12-bit, and expect the DUT to
-    reject it: attach() fails and it publishes a component error."""
+    reject it with a component error: message is Handle_PWM_Add()'s own
+    check ("Invalid PWM frequency") or attach() failing ("Failed to attach
+    pin")."""
     add = {"pin": pin, "frequency": frequency,
            "resolution": DEFAULT_RESOLUTION}
     protomq.publish(uid, {"pwm": {"add": add}})
     protomq.expect_d2b_message(
         uid, "error.component",
-        match={"pin": pin, "message": "Failed to attach pin"},
+        match={"pin": pin, "message": message},
         timeout=CHECKIN_TIMEOUT)
 
 
@@ -460,8 +463,10 @@ def test_pwm_invalid_values(board, board_definition, secrets_name,
                     DEFAULT_FREQUENCY)
 
     # Frequency 0: no broker Add sends it (a variable-frequency piezo
-    # attaches at 1 kHz, duty 0), and ledcAttach() rejects it
-    _expect_add_rejected(serial, protomq, uid, pwm_pin, 0)
+    # attaches at 1 kHz, duty 0), and Handle_PWM_Add() rejects it before
+    # attach()
+    _expect_add_rejected(serial, protomq, uid, pwm_pin, 0,
+                         message="Invalid PWM frequency")
     _assert_valid_config(serial, protomq, uid, pulse_probe, pwm_pin)
 
     # Frequency beyond what a 12-bit LEDC timer reaches: rejected
