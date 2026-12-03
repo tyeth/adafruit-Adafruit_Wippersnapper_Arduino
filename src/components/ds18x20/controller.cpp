@@ -26,12 +26,20 @@ DS18X20Controller::DS18X20Controller() {
     @brief  DS18X20Controller destructor
 */
 DS18X20Controller::~DS18X20Controller() {
+  RemoveAll();
+  delete _DS18X20_model;
+}
+
+/*!
+    @brief  Removes every DS18x20 sensor, as a checkin that applies its
+            response in full re-adds them.
+*/
+void DS18X20Controller::RemoveAll() {
   for (size_t i = 0; i < _DS18X20_pins.size(); i++) {
     delete _DS18X20_pins[i];
   }
   _DS18X20_pins.clear();
   _num_drivers = 0;
-  delete _DS18X20_model;
 }
 
 /*!
@@ -48,6 +56,13 @@ bool DS18X20Controller::Router(pb_istream_t *stream) {
     WS_DEBUG_PRINTLN("[ds18x20] ERROR: Unable to decode DS18X20 B2D envelope");
     return false;
   }
+
+  // A component change the saved checkin response may not have, see
+  // CheckinModel::NoteStandaloneChange()
+  if (b2d.which_payload == ws_ds18x20_B2D_add_tag ||
+      b2d.which_payload == ws_ds18x20_B2D_remove_tag ||
+      b2d.which_payload == ws_ds18x20_B2D_modify_tag)
+    CheckinModel::NoteStandaloneChange(ws_signal_BrokerToDevice_ds18x20_tag);
 
   // Route based on payload type
   bool res = false;
@@ -114,6 +129,18 @@ bool DS18X20Controller::Handle_Ds18x20Add(ws_ds18x20_Add *msg) {
 
   // Extract the OneWire pin from the message
   uint8_t pin_name = atoi(msg->onewire_pin + 1);
+
+  // An Add on a pin with an existing sensor replaces it
+  for (size_t i = 0; i < _DS18X20_pins.size(); ++i) {
+    if (_DS18X20_pins[i]->GetOneWirePin() == pin_name) {
+      ws_ds18x20_Remove remove_msg = ws_ds18x20_Remove_init_zero;
+      strncpy(remove_msg.onewire_pin, msg->onewire_pin,
+              sizeof(remove_msg.onewire_pin) - 1);
+      if (!Handle_Ds18x20Remove(&remove_msg))
+        return false;
+      break;
+    }
+  }
 
   DS18X20Hardware *new_dsx_driver = new DS18X20Hardware(pin_name, _num_drivers);
   // Attempt to get the sensor's ID on the OneWire bus to show it's been init'd

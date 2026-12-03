@@ -90,6 +90,7 @@ void wippersnapper::_init() {
   _pwm_controller = new PWMController();
   _servo_controller = new ServoController();
   _telemetry_controller = new TelemetryController();
+  _components_controller = new ComponentsController();
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2350)
   _sleep_controller = new SleepController();
 #endif
@@ -115,6 +116,7 @@ wippersnapper::~wippersnapper() {
   delete this->_pwm_controller;
   delete this->_servo_controller;
   delete this->_telemetry_controller;
+  delete this->_components_controller;
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2350)
   delete this->_sleep_controller;
 #endif
@@ -326,9 +328,12 @@ void wippersnapper::provision() {
 bool applyCheckinResponse(pb_istream_t *stream) {
   // Hash the raw response before decoding, the second decode pass applies
   // component adds. On a light sleep wake an unchanged response is already
-  // applied, any other checkin applies it in full.
+  // applied, unless a standalone message has changed what is applied since,
+  // any other checkin applies it in full.
+  uint64_t standalone_changes = CheckinModel::TakeStandaloneChanges();
   bool changed = Ws->CheckInModel->ResponseChanged(stream);
-  if (Ws->CheckInModel->IsWakeCheckin() && !changed) {
+  if (Ws->CheckInModel->IsWakeCheckin() && !changed &&
+      standalone_changes == 0) {
     WS_DEBUG_PRINTLN("[checkin] Response unchanged since last checkin");
     return Ws->CheckInModel->SkipResponse(stream);
   }
@@ -339,6 +344,9 @@ bool applyCheckinResponse(pb_istream_t *stream) {
   }
 
   if (Ws->CheckInModel->IsWakeCheckin()) {
+    // Rebuild the component types a standalone message changed, their
+    // applied state is unknown
+    Ws->CheckInModel->RebuildChangedTypes(standalone_changes);
     // Remove components applied from an earlier response but not in this
     // one, before adding new ones that may reuse their pins
     Ws->CheckInModel->RemoveStaleComponents(stream);
@@ -381,11 +389,11 @@ bool applyCheckinResponse(pb_istream_t *stream) {
     WS_DEBUG_PRINTLN("[checkin] ERROR: Unable to decode component adds, "
                      "continuing");
   }
-  if (Ws->CheckInModel->GetAddsFailed() > 0) {
+  if (Ws->_components_controller->getFailedAdds() > 0) {
     WS_DEBUG_PRINT("[checkin] ");
-    WS_DEBUG_PRINTVAR(Ws->CheckInModel->GetAddsFailed());
+    WS_DEBUG_PRINTVAR(Ws->_components_controller->getFailedAdds());
     WS_DEBUG_PRINT(" of ");
-    WS_DEBUG_PRINTVAR(Ws->CheckInModel->GetAddsTotal());
+    WS_DEBUG_PRINTVAR(Ws->_components_controller->getTotalAdds());
     WS_DEBUG_PRINTLN(" component adds failed, continuing");
   }
 
@@ -446,6 +454,8 @@ bool routeBrokerToDevice(pb_istream_t *stream, const pb_field_t *field,
     return Ws->error_handler->Router(stream);
   case ws_signal_BrokerToDevice_checkin_tag:
     return handleCheckinResponse(stream);
+  case ws_signal_BrokerToDevice_components_tag:
+    return Ws->_components_controller->router(stream);
   case ws_signal_BrokerToDevice_digital_tag:
     return Ws->digital_controller->Router(stream);
   case ws_signal_BrokerToDevice_analog_tag:
@@ -595,6 +605,8 @@ bool wippersnapper::generateDeviceUID() {
 
   // Create the device identifier
   snprintf(_device_uidV2, lenDeviceUID, "%s%s", Ws->_boardIdV2, Ws->sUIDV2);
+  WS_DEBUG_PRINT("Device UID: io-wipper-");
+  WS_DEBUG_PRINTLN(_device_uidV2);
 
   return true;
 }
@@ -718,12 +730,15 @@ bool wippersnapper::generateWSTopics() {
               The error message to write to the serial and filesystem.
 */
 void wippersnapper::errorWriteHangV2(const char *error) {
-  // Print error
-  WS_DEBUG_PRINTLNVAR(error);
 #ifdef USE_TINYUSB
+  // Print error and write it to the boot file
   _fileSystemV2->writeToBootOut(error);
+  _fileSystemV2->writeToBootOut("\n");
   TinyUSBDevice.attach();
   delay(500);
+#else
+  // Print error
+  WS_DEBUG_PRINTLNVAR(error);
 #endif
   // Signal and hang forever
   while (1) {
@@ -1197,16 +1212,27 @@ void wippersnapper::blinkOfflineHeartbeat() {
 }
 
 /*!
-    @brief  Process all incoming packets from the
-            Adafruit IO MQTT broker. Handles network
-            connectivity.
+    @brief  Process incoming packets from the Adafruit IO MQTT broker for
+            WS_MQTT_POLL_TIMEOUT_MS. Stops reading as soon as a
+            components.Add is pending, so ComponentsController::update()
+            applies it before any later message is read.
 */
 void wippersnapper::ProcessPackets() {
   // NetworkFSM(); // NOTE: Removed for now, causes error with virtual
   // _connect() method when caused with Ws object in another file.
   Ws->_wdt->feed();
-  // Process all incoming packets from wippersnapper MQTT Broker
-  Ws->_mqttV2->processPackets(WS_MQTT_POLL_TIMEOUT_MS);
+  // Adafruit_MQTT::processPackets(), with a stop once a components.Add is
+  // pending: messages sent after the Add stay unread until it is applied
+  uint32_t start = millis();
+  uint32_t elapsed = 0;
+  while (!Ws->_components_controller->hasPendingAdds() &&
+         elapsed < WS_MQTT_POLL_TIMEOUT_MS) {
+    Adafruit_MQTT_Subscribe *sub = Ws->_mqttV2->readSubscription(
+        (int16_t)(WS_MQTT_POLL_TIMEOUT_MS - elapsed));
+    if (sub != nullptr)
+      Ws->_mqttV2->processSubscriptionPacket(sub);
+    elapsed = millis() - start;
+  }
 }
 
 /*!
@@ -1522,11 +1548,15 @@ void wippersnapper::loop() {
     // Handle networking functions
     NetworkFSM();
     pingBrokerV2();
-    // Process all incoming packets from wippersnapper MQTT Broker
-    Ws->_mqttV2->processPackets(WS_MQTT_POLL_TIMEOUT_MS);
+    // Process incoming packets from wippersnapper MQTT Broker, stopping at a
+    // components.Add so update() applies it before later messages
+    ProcessPackets();
   } else {
     blinkOfflineHeartbeat();
   }
+
+  // Apply runtime component adds received outside the MQTT callback
+  Ws->_components_controller->update();
 
   // Process all digital events
   Ws->digital_controller->update();
@@ -1574,9 +1604,14 @@ void wippersnapper::loopSleep() {
     // Handle networking functions
     NetworkFSM();
     pingBrokerV2();
-    // Process all incoming packets from wippersnapper MQTT Broker
-    Ws->_mqttV2->processPackets(WS_MQTT_POLL_TIMEOUT_MS);
+    // Process incoming packets from wippersnapper MQTT Broker, stopping at a
+    // components.Add so update() applies it before later messages
+    ProcessPackets();
   }
+
+  // Apply runtime component adds received outside the MQTT callback. No
+  // periodic data, so not tracked for completion
+  Ws->_components_controller->update();
 
   // Track completion of all controllers
   bool all_controllers_complete = true;

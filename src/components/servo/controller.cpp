@@ -26,18 +26,25 @@ ServoController::ServoController() {
     @brief  Destructor
 */
 ServoController::~ServoController() {
-  // De-initialize all servos
+  RemoveAll();
+  if (_servo_model != nullptr) {
+    delete _servo_model;
+    _servo_model = nullptr;
+  }
+}
+
+/*!
+    @brief  Removes every servo, as a checkin that applies its response in
+            full re-adds them.
+*/
+void ServoController::RemoveAll() {
   for (int i = 0; i < _active_servo_pins; i++) {
     if (_servo_hardware[i] != nullptr) {
       delete _servo_hardware[i];
       _servo_hardware[i] = nullptr;
     }
   }
-
-  if (_servo_model != nullptr) {
-    delete _servo_model;
-    _servo_model = nullptr;
-  }
+  _active_servo_pins = 0;
 }
 
 /*!
@@ -54,6 +61,13 @@ bool ServoController::Router(pb_istream_t *stream) {
     WS_DEBUG_PRINTLN("[servo] ERROR: Unable to decode Servo B2D envelope");
     return false;
   }
+
+  // A component change the saved checkin response may not have, see
+  // CheckinModel::NoteStandaloneChange()
+  if (b2d.which_payload == ws_servo_B2D_add_tag ||
+      b2d.which_payload == ws_servo_B2D_remove_tag ||
+      b2d.which_payload == ws_servo_B2D_modify_tag)
+    CheckinModel::NoteStandaloneChange(ws_signal_BrokerToDevice_servo_tag);
 
   // Route based on payload type
   bool res = false;
@@ -100,6 +114,16 @@ bool ServoController::Router(pb_istream_t *stream) {
     @returns True if successful, False otherwise
 */
 bool ServoController::Handle_Servo_Add(ws_servo_Add *msg) {
+  // An Add on a pin with an attached servo replaces it
+  uint8_t pin = atoi(msg->servo_pin + 1);
+  if (GetServoIndex(pin) != -1) {
+    ws_servo_Remove remove_msg = ws_servo_Remove_init_zero;
+    strncpy(remove_msg.servo_pin, msg->servo_pin,
+            sizeof(remove_msg.servo_pin) - 1);
+    if (!Handle_Servo_Remove(&remove_msg))
+      return false;
+  }
+
   if (_active_servo_pins >= MAX_SERVOS) {
     WS_DEBUG_PRINTLN("[servo] Error: Maximum number of servos reached!");
     Ws->error_handler->publishComponentError(
@@ -109,7 +133,6 @@ bool ServoController::Handle_Servo_Add(ws_servo_Add *msg) {
 
   // Attempt to create a ServoHardware object for the specified pin and attach
   // it
-  uint8_t pin = atoi(msg->servo_pin + 1);
   _servo_hardware[_active_servo_pins] =
       new ServoHardware(pin, (int)msg->min_pulse_width,
                         (int)msg->max_pulse_width, (int)msg->freq);

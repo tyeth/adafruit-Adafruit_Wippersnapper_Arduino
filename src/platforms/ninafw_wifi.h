@@ -110,6 +110,12 @@ public:
     WiFi.disconnect();
     delay(100);
 
+    // nina-fw has no command to set the WiFi country
+    if (strlen(Ws->_config.network_country) > 0) {
+      WS_DEBUG_PRINTLN("WARNING: network_country isn't supported on AirLift, "
+                       "ignoring it.");
+    }
+
     // Perform a network scan
     int n = WiFi.scanNetworks();
     if (n <= 0) {
@@ -128,6 +134,7 @@ public:
     }
 
     // User-set network not found, print scan results to serial console
+#ifndef WS_HIL_BUILD // HIL CI logs are public: don't leak nearby SSIDs
     WS_DEBUG_PRINTLN("WipperSnapper found these WiFi networks: ");
     for (int i = 0; i < n; ++i) {
       WS_DEBUG_PRINTVAR(WiFi.SSID(i));
@@ -135,6 +142,7 @@ public:
       WS_DEBUG_PRINTVAR(WiFi.RSSI(i));
       WS_DEBUG_PRINTLN("dB");
     }
+#endif
 
     // nina-fw can't scan for hidden networks, so try connecting anyway
     WS_DEBUG_PRINTLN("WARNING: Your requested WiFi network was not found, "
