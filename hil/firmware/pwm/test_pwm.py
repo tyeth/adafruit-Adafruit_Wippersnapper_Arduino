@@ -50,6 +50,16 @@ QUIET_WINDOW = 0.5
 WRITE_LOG = (r"\[pwm\] Wrote to pin: {pin}\[pwm\] Message type: 2"
              r"\[pwm\] Payload value: {value}\b")
 
+# The same for a frequency (tone) write, payload type 3.
+TONE_LOG = (r"\[pwm\] Wrote to pin: {pin}\[pwm\] Message type: 3"
+            r"\[pwm\] Payload value: {value}\b")
+# A tone frequency ledcWriteTone() hits exactly: 80 MHz / 2^10 / 78.125, so
+# the frequency writeTone() returns equals the one asked for and the write
+# succeeds (Handle_PWM_Write() compares them).
+TONE_FREQUENCY = 1000
+# ledcWriteTone() always reconfigures the pin's LEDC timer to 10 bits.
+TONE_RESOLUTION = 10
+
 # How far the first period at a new duty may come before the write's printf line.
 # The line reaches the host ~10.8ms after ledcWrite() on the Feather ESP32 V2,
 # ~7ms to send it at 115200 baud plus the USB-UART bridge's buffering
@@ -234,6 +244,45 @@ def test_pwm_inverted(board, board_definition, secrets_name, flashed_board,
     _write_duty(serial, protomq, uid, pwm_pin, DUTY_25)
     _assert_pwm(pulse_probe, pwm_pin, DUTY_75, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
+
+
+def _write_tone(serial, protomq, uid, pin, frequency):
+    """Send a pwm.Write of a tone frequency to pin and expect the DUT to
+    play it (ledcWriteTone(): about 50% duty at frequency) with no error."""
+    write = {"pin": pin, "frequency": frequency}
+    protomq.publish(uid, {"pwm": {"write": write}})
+    protomq.expect_b2d_message(uid, "pwm.write", match=write, timeout=5)
+    serial.expect(TONE_LOG.format(pin=pin, value=frequency), timeout=5)
+    protomq.assert_no_d2b_message(uid, "error.component", match={"pin": pin},
+                                  within=ERROR_WINDOW)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_pwm_duty_after_tone(board, board_definition, secrets_name,
+                             flashed_board, serial, power, device_uid,
+                             protomq, pulse_probe, pwm_pin, checkin):
+    """A duty write after a tone scales to the timer ledcWriteTone() left
+    behind (10-bit, at the tone's frequency), not the Add's 12-bit timer
+    (adafruit/Adafruit_Wippersnapper_Arduino#1190: 25% and 50% came out
+    fully on, 1024 and 2048 counts on a 1024-count timer)."""
+    # --- Arrange ------------------------------------------------------
+    # DUT checks in and adds the PWM pin at 5 kHz, 12-bit
+    uid = checkin()
+    _add(serial, protomq, uid, pwm_pin)
+
+    # --- Act / Assert -------------------------------------------------
+    # The tone: ledcWriteTone() retunes the timer to TONE_FREQUENCY at
+    # 10 bits and writes 0x1FF/1024, about 50%
+    _write_tone(serial, protomq, uid, pwm_pin, TONE_FREQUENCY)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, TONE_RESOLUTION,
+                TONE_FREQUENCY)
+
+    # Duty writes after it measure their duty on the 10-bit timer, still at
+    # the tone's frequency, instead of holding the pin fully on
+    for duty_cycle in (DUTY_25, DUTY_50):
+        _write_duty(serial, protomq, uid, pwm_pin, duty_cycle)
+        _assert_pwm(pulse_probe, pwm_pin, duty_cycle, TONE_RESOLUTION,
+                    TONE_FREQUENCY)
 
 
 def _remove(serial, protomq, uid, pin):
