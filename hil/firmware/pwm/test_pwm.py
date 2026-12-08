@@ -25,8 +25,14 @@ log = logging.getLogger("hil.pwm")
 CHECKIN_TIMEOUT = 30
 # The broker's default fixed PWM frequency, in Hz.
 DEFAULT_FREQUENCY = 5000
-# The broker's default PWM resolution, in bits.
+# The broker's default PWM resolution, in bits: the ESP32 LEDC timer's.
 DEFAULT_RESOLUTION = 12
+# pwm.Write.duty_cycle's full scale: a fixed 0-65535 whatever the pin's
+# resolution, which the firmware scales to the pin's own
+# (adafruit/Adafruit_Wippersnapper_Arduino#1188).
+DUTY_FULL_SCALE = 65535
+# 25%, 50% and 75% of full scale.
+DUTY_25, DUTY_50, DUTY_75 = 16384, 32768, 49152
 # Maximum time to wait for the DUT to report an error after handling a message, in seconds.
 ERROR_WINDOW = 3
 # Number of PWM periods the pulse probe measures the duty over.
@@ -44,6 +50,16 @@ QUIET_WINDOW = 0.5
 WRITE_LOG = (r"\[pwm\] Wrote to pin: {pin}\[pwm\] Message type: 2"
              r"\[pwm\] Payload value: {value}\b")
 
+# The same for a frequency (tone) write, payload type 3.
+TONE_LOG = (r"\[pwm\] Wrote to pin: {pin}\[pwm\] Message type: 3"
+            r"\[pwm\] Payload value: {value}\b")
+# A tone frequency ledcWriteTone() hits exactly: 80 MHz / 2^10 / 78.125, so
+# the frequency writeTone() returns equals the one asked for and the write
+# succeeds (Handle_PWM_Write() compares them).
+TONE_FREQUENCY = 1000
+# ledcWriteTone() always reconfigures the pin's LEDC timer to 10 bits.
+TONE_RESOLUTION = 10
+
 # How far the first period at a new duty may come before the write's printf line.
 # The line reaches the host ~10.8ms after ledcWrite() on the Feather ESP32 V2,
 # ~7ms to send it at 115200 baud plus the USB-UART bridge's buffering
@@ -60,8 +76,9 @@ PERIOD_LENGTH_TOLERANCE = 0.05
 # Maximum number of periods that may be in transition between old and new duty.
 MAX_TRANSITION_PERIODS = 1
 
-# Maximum valid duty cycle and LEDC frequency for the tests.
-MAX_DUTY_CYCLE = 5000
+# The smallest duty cycle above full scale, which the DUT must reject, and
+# the maximum valid LEDC frequency for the tests.
+OVER_FULL_SCALE = DUTY_FULL_SCALE + 1
 MAX_LEDC_FREQ = 1_000_000
 # Lines the DUT prints when it crashes or reboots.
 CRASH_RE = re.compile(r"Guru Meditation|Backtrace:|rst:0x|ESP Reset Reason")
@@ -75,10 +92,13 @@ def pwm_pin(pulse_probe):
 
 
 def _add(serial, protomq, uid, pin, frequency=DEFAULT_FREQUENCY,
-         resolution=DEFAULT_RESOLUTION):
-    """Send a pwm.Add for pin at frequency and resolution, leaving the
-    inversion and initial write empty, and expect the DUT to attach it."""
+         resolution=DEFAULT_RESOLUTION, inverted=False):
+    """Send a pwm.Add for pin at frequency and resolution, active-low if
+    inverted, leaving the initial write empty, and expect the DUT to
+    attach it."""
     add = {"pin": pin, "frequency": frequency, "resolution": resolution}
+    if inverted:
+        add["isInverted"] = True
     protomq.publish(uid, {"pwm": {"add": add}})
     protomq.expect_b2d_message(uid, "pwm.add", match=add, timeout=5)
 
@@ -116,14 +136,14 @@ def _write_duty(serial, protomq, uid, pin, duty_cycle):
 
 def _assert_pwm(pulse_probe, pin, duty_cycle, resolution, frequency):
     """Measure pin over DUTY_PERIODS periods and check it runs at
-    frequency with duty_cycle's duty: pwm.proto's duty_cycle counts from
-    0 to 2 ** resolution, so the duty may be off by 1 LSB of that plus the
-    probe's error."""
+    frequency with duty_cycle's duty: duty_cycle / DUTY_FULL_SCALE, which
+    the firmware scales to the pin's resolution, so the duty may be off by
+    1 LSB of that resolution plus the probe's error."""
     duty, period_us = pulse_probe.measure(pin, periods=DUTY_PERIODS)
 
-    full_scale = 2 ** resolution
+    full_scale = DUTY_FULL_SCALE
     expected = duty_cycle / full_scale
-    tolerance = 1 / full_scale + PROBE_DUTY_ERROR
+    tolerance = 1 / 2 ** resolution + PROBE_DUTY_ERROR
     assert abs(duty - expected) <= tolerance, (
         f"{pin} dutyCycle {duty_cycle}/{full_scale}: measured {duty:.3%}, "
         f"expected {expected:.3%} +/- {tolerance:.3%} "
@@ -148,7 +168,7 @@ def test_pwm_duty_cycle_sweep(board, board_definition, secrets_name,
     # --- Act / Assert -------------------------------------------------
     # The broker sweeps the PWM pin through 25%, 50% and 75% duty, and the
     # pulse probe measures each over DUTY_PERIODS periods
-    for duty_cycle in (1024, 2048, 3072):
+    for duty_cycle in (DUTY_25, DUTY_50, DUTY_75):
         _write_duty(serial, protomq, uid, pwm_pin, duty_cycle)
         _assert_pwm(pulse_probe, pwm_pin, duty_cycle, DEFAULT_RESOLUTION,
                     DEFAULT_FREQUENCY)
@@ -167,11 +187,12 @@ def test_pwm_ledc_duty_scan(board, board_definition, secrets_name,
     _add(serial, protomq, uid, pwm_pin, resolution=resolution)
 
     # --- Act / Assert -------------------------------------------------
-    # The broker scans the duty across SCAN_DUTIES as counts at
-    # resolution, e.g. 512/1024 or 2048/4096 for 50%, which must reach
-    # ledcWrite() unscaled for the pulse probe to measure that duty
+    # The broker scans the duty across SCAN_DUTIES of the 16-bit full
+    # scale, e.g. 32768 for 50%, which the firmware scales to the LEDC
+    # timer's resolution (2048/4096 at 12-bit) for the pulse probe to
+    # measure that duty
     for fraction in SCAN_DUTIES:
-        duty_cycle = round(fraction * 2 ** resolution)
+        duty_cycle = round(fraction * DUTY_FULL_SCALE)
         _write_duty(serial, protomq, uid, pwm_pin, duty_cycle)
         _assert_pwm(pulse_probe, pwm_pin, duty_cycle, resolution,
                     DEFAULT_FREQUENCY)
@@ -181,26 +202,87 @@ def test_pwm_ledc_duty_scan(board, board_definition, secrets_name,
 def test_pwm_duty_min_max_cycle(board, board_definition, secrets_name,
                             flashed_board, serial, power, device_uid,
                             protomq, pulse_probe, pwm_pin, checkin):
-    """The 12-bit duty's top end, 4095, holds the pin fully on (100%), and
-    0 holds it fully off (0%)."""
+    """The duty's top end, 65535, holds the pin fully on (100%), and 0
+    holds it fully off (0%)."""
     # --- Arrange ------------------------------------------------------
     # DUT checks in and adds the PWM pin at 5 kHz, 12-bit, running at 50%
     # so each end is a change from a toggling pin
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
-    _write_duty(serial, protomq, uid, pwm_pin, 2048)
-    _assert_pwm(pulse_probe, pwm_pin, 2048, DEFAULT_RESOLUTION,
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_50)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
 
     # --- Act / Assert -------------------------------------------------
-    # Top end: ledcWrite() turns the maximum, 2 ** 12 - 1, into fully on,
+    # Top end: 65535 scales to 2 ** 12, the LEDC timer's fully-on duty,
     # so the pin holds HIGH with no edges
-    _write_duty(serial, protomq, uid, pwm_pin, 2 ** DEFAULT_RESOLUTION - 1)
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_FULL_SCALE)
     _assert_quiet(pulse_probe, pwm_pin, level=True)
 
     # Bottom end: 0 holds the pin LOW with no edges
     _write_duty(serial, protomq, uid, pwm_pin, 0)
     _assert_quiet(pulse_probe, pwm_pin, level=False)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_pwm_inverted(board, board_definition, secrets_name, flashed_board,
+                      serial, power, device_uid, protomq, pulse_probe,
+                      pwm_pin, checkin):
+    """An is_inverted (active-low) pin idles HIGH, logical off, once
+    attached, and a 25% duty drives it 75% HIGH."""
+    # --- Arrange ------------------------------------------------------
+    # DUT checks in
+    uid = checkin()
+
+    # --- Act / Assert -------------------------------------------------
+    # The broker adds the PWM pin at 5 kHz, 12-bit, active-low: attach()
+    # parks it at duty 0, which an inverted pin drives fully HIGH
+    _add(serial, protomq, uid, pwm_pin, inverted=True)
+    _assert_quiet(pulse_probe, pwm_pin, level=True)
+
+    # 25% drives full - 25%: the pin is HIGH 75% of each period
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_25)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_75, DEFAULT_RESOLUTION,
+                DEFAULT_FREQUENCY)
+
+
+def _write_tone(serial, protomq, uid, pin, frequency):
+    """Send a pwm.Write of a tone frequency to pin and expect the DUT to
+    play it (ledcWriteTone(): about 50% duty at frequency) with no error."""
+    write = {"pin": pin, "frequency": frequency}
+    protomq.publish(uid, {"pwm": {"write": write}})
+    protomq.expect_b2d_message(uid, "pwm.write", match=write, timeout=5)
+    serial.expect(TONE_LOG.format(pin=pin, value=frequency), timeout=5)
+    protomq.assert_no_d2b_message(uid, "error.component", match={"pin": pin},
+                                  within=ERROR_WINDOW)
+
+
+@pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
+def test_pwm_duty_after_tone(board, board_definition, secrets_name,
+                             flashed_board, serial, power, device_uid,
+                             protomq, pulse_probe, pwm_pin, checkin):
+    """A duty write after a tone scales to the timer ledcWriteTone() left
+    behind (10-bit, at the tone's frequency), not the Add's 12-bit timer
+    (adafruit/Adafruit_Wippersnapper_Arduino#1190: 25% and 50% came out
+    fully on, 1024 and 2048 counts on a 1024-count timer)."""
+    # --- Arrange ------------------------------------------------------
+    # DUT checks in and adds the PWM pin at 5 kHz, 12-bit
+    uid = checkin()
+    _add(serial, protomq, uid, pwm_pin)
+
+    # --- Act / Assert -------------------------------------------------
+    # The tone: ledcWriteTone() retunes the timer to TONE_FREQUENCY at
+    # 10 bits and writes 0x1FF/1024, about 50%
+    _write_tone(serial, protomq, uid, pwm_pin, TONE_FREQUENCY)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, TONE_RESOLUTION,
+                TONE_FREQUENCY)
+
+    # Duty writes after it measure their duty on the 10-bit timer, still at
+    # the tone's frequency, instead of holding the pin fully on
+    for duty_cycle in (DUTY_25, DUTY_50):
+        _write_duty(serial, protomq, uid, pwm_pin, duty_cycle)
+        _assert_pwm(pulse_probe, pwm_pin, duty_cycle, TONE_RESOLUTION,
+                    TONE_FREQUENCY)
 
 
 def _remove(serial, protomq, uid, pin):
@@ -262,8 +344,8 @@ def test_duty_update_timing(board, board_definition, secrets_name,
     """
     # --- Arrange ------------------------------------------------------
     # The PWM pin runs at 25%, 12-bit, 5 kHz
-    old, new = 1024, 3072
-    full_scale = 2 ** DEFAULT_RESOLUTION
+    old, new = DUTY_25, DUTY_75
+    full_scale = DUTY_FULL_SCALE
     period_us = 1e6 / DEFAULT_FREQUENCY
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
@@ -340,8 +422,8 @@ def test_pwm_remove(board, board_definition, secrets_name, flashed_board,
     # The PWM pin runs at 50%, 12-bit, 5 kHz
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
-    _write_duty(serial, protomq, uid, pwm_pin, 2048)
-    _assert_pwm(pulse_probe, pwm_pin, 2048, DEFAULT_RESOLUTION,
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_50)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
 
     # --- Act ----------------------------------------------------------
@@ -382,30 +464,46 @@ def test_pwm_modify(board, board_definition, secrets_name, flashed_board,
     # The PWM pin runs at 25%, 12-bit, 5 kHz
     uid = checkin()
     _add(serial, protomq, uid, pwm_pin)
-    _write_duty(serial, protomq, uid, pwm_pin, 1024)
-    _assert_pwm(pulse_probe, pwm_pin, 1024, DEFAULT_RESOLUTION,
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_25)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_25, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
 
     # --- Act / Assert -------------------------------------------------
     # Duty: Modify to 75%, given as the Add's initial write
-    _modify(serial, protomq, uid, pwm_pin, DEFAULT_FREQUENCY, 3072)
-    _assert_pwm(pulse_probe, pwm_pin, 3072, DEFAULT_RESOLUTION,
+    _modify(serial, protomq, uid, pwm_pin, DEFAULT_FREQUENCY, DUTY_75)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_75, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
 
     # Frequency: Modify to 2 kHz at 50%
-    _modify(serial, protomq, uid, pwm_pin, 2000, 2048)
-    _assert_pwm(pulse_probe, pwm_pin, 2048, DEFAULT_RESOLUTION, 2000)
+    _modify(serial, protomq, uid, pwm_pin, 2000, DUTY_50)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION, 2000)
 
 
-def _expect_add_rejected(serial, protomq, uid, pin, frequency):
+def _expect_add_rejected(serial, protomq, uid, pin, frequency,
+                         message="Failed to attach pin"):
     """Send a pwm.Add for pin at frequency, 12-bit, and expect the DUT to
-    reject it: attach() fails and it publishes a component error."""
+    reject it with a component error: message is Handle_PWM_Add()'s own
+    check ("Invalid PWM frequency") or attach() failing ("Failed to attach
+    pin")."""
     add = {"pin": pin, "frequency": frequency,
            "resolution": DEFAULT_RESOLUTION}
     protomq.publish(uid, {"pwm": {"add": add}})
     protomq.expect_d2b_message(
         uid, "error.component",
-        match={"pin": pin, "message": "Failed to attach pin"},
+        match={"pin": pin, "message": message},
+        timeout=CHECKIN_TIMEOUT)
+
+
+def _expect_write_rejected(protomq, uid, pin, duty_cycle):
+    """Send a pwm.Write of an out-of-range duty_cycle and expect the DUT to
+    reject it: writeDutyCycle() fails and Handle_PWM_Write() publishes a
+    component error."""
+    write = {"pin": pin, "dutyCycle": duty_cycle}
+    protomq.publish(uid, {"pwm": {"write": write}})
+    protomq.expect_b2d_message(uid, "pwm.write", match=write, timeout=5)
+    protomq.expect_d2b_message(
+        uid, "error.component",
+        match={"pin": pin, "message": "Failed to write to pin"},
         timeout=CHECKIN_TIMEOUT)
 
 
@@ -413,8 +511,8 @@ def _assert_valid_config(serial, protomq, uid, pulse_probe, pin):
     """Add pin at 5 kHz, 12-bit, write 50% and measure it, showing the DUT
     still takes a valid configuration."""
     _add(serial, protomq, uid, pin)
-    _write_duty(serial, protomq, uid, pin, 2048)
-    _assert_pwm(pulse_probe, pin, 2048, DEFAULT_RESOLUTION, DEFAULT_FREQUENCY)
+    _write_duty(serial, protomq, uid, pin, DUTY_50)
+    _assert_pwm(pulse_probe, pin, DUTY_50, DEFAULT_RESOLUTION, DEFAULT_FREQUENCY)
 
 
 @pytest.mark.parametrize("secrets_name", ["good"], indirect=True)
@@ -428,17 +526,21 @@ def test_pwm_invalid_values(board, board_definition, secrets_name,
     _add(serial, protomq, uid, pwm_pin)
 
     # --- Act / Assert -------------------------------------------------
-    # Duty above 2 ** 12: ledcWrite() clamps it to fully on, so the pin
-    # holds HIGH with no error
-    _write_duty(serial, protomq, uid, pwm_pin, MAX_DUTY_CYCLE)
-    _assert_quiet(pulse_probe, pwm_pin, level=True)
-    _write_duty(serial, protomq, uid, pwm_pin, 2048)
-    _assert_pwm(pulse_probe, pwm_pin, 2048, DEFAULT_RESOLUTION,
+    # Duty outside 0-65535 (above full scale, or negative): the DUT rejects
+    # the write with a component error and the pin keeps its last duty
+    _write_duty(serial, protomq, uid, pwm_pin, DUTY_50)
+    _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION,
                 DEFAULT_FREQUENCY)
+    for bad in (OVER_FULL_SCALE, -1):
+        _expect_write_rejected(protomq, uid, pwm_pin, bad)
+        _assert_pwm(pulse_probe, pwm_pin, DUTY_50, DEFAULT_RESOLUTION,
+                    DEFAULT_FREQUENCY)
 
     # Frequency 0: no broker Add sends it (a variable-frequency piezo
-    # attaches at 1 kHz, duty 0), and ledcAttach() rejects it
-    _expect_add_rejected(serial, protomq, uid, pwm_pin, 0)
+    # attaches at 1 kHz, duty 0), and Handle_PWM_Add() rejects it before
+    # attach()
+    _expect_add_rejected(serial, protomq, uid, pwm_pin, 0,
+                         message="Invalid PWM frequency")
     _assert_valid_config(serial, protomq, uid, pulse_probe, pwm_pin)
 
     # Frequency beyond what a 12-bit LEDC timer reaches: rejected
