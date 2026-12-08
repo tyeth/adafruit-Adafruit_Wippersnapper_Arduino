@@ -32,6 +32,7 @@
  */
 
 #include "wippersnapper.h"
+#include "platforms/pico_wifi_trace.h" // DO NOT MERGE: #1122 trace
 
 // Build metadata from generate_ws_version.py (CI / PlatformIO); kept out of
 // wippersnapper.h so a new commit only rebuilds the files that print it
@@ -793,6 +794,7 @@ void wippersnapper::NetworkFSM(bool initial_connect) {
       WS_PRINTER.flush();
       // Perform a WiFi scan and check if SSID within
       // secrets.json is within the scanned SSIDs
+      WS_TRACE_MARK("netfsm scan"); // DO NOT MERGE: #1122 trace
       WS_DEBUG_PRINT("Performing a WiFi scan for SSID...");
       switch (check_valid_ssid()) {
       case WS_SSID_SCAN_SSID_FOUND:
@@ -905,6 +907,7 @@ void wippersnapper::NetworkFSM(bool initial_connect) {
         int8_t mqttRC = Ws->_mqttV2->connect();
         _wdt->feed();
         if (mqttRC == WS_MQTT_CONNECTED) {
+          WS_TRACE_MARK("mqtt connected"); // DO NOT MERGE: #1122 trace
           fsmNetwork = FSM_NET_CHECK_MQTT;
           break;
         }
@@ -1712,6 +1715,7 @@ void wippersnapper::loopSleep() {
 
     // For light sleep, we woke up here
     Ws->_sleep_controller->WakeFromLightSleep();
+    WS_TRACE_MARK("woke"); // DO NOT MERGE: #1122 trace
     if (Ws->_sdCardV2->isModeOffline())
       break;
     // Reconnect WiFi/MQTT after light sleep wake

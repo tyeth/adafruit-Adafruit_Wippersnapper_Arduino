@@ -26,6 +26,7 @@
 #define PICO_CONNECT_TIMEOUT_MS 45000   /*!< Wait for an IP address (in ms) */
 #define PICO_CONNECT_RETRY_DELAY_MS 100 /*!< delay time between retries. */
 
+#include "pico_wifi_trace.h" // DO NOT MERGE: #1122 trace
 #include "wippersnapper.h"
 
 #include "Adafruit_MQTT.h"
@@ -477,6 +478,7 @@ protected:
         linkLostAt = 0;
       }
 #endif
+      WS_TRACE_DUMP();
       WS_DELAY_WITH_WDT(PICO_CONNECT_RETRY_DELAY_MS);
     }
     return false;
@@ -521,7 +523,10 @@ protected:
                    const uint8_t *bssid = NULL) {
     Ws->_wdt->feed();
     int beginResult = WiFi.beginNoBlock(ssid, pass, bssid);
-    return waitForConnection(beginResult);
+    WS_TRACE_MARK("begin returned");
+    bool connected = waitForConnection(beginResult);
+    WS_TRACE_MARK(connected ? "IP ARRIVED" : "connect failed");
+    return connected;
   }
 
   /*!
@@ -591,6 +596,7 @@ protected:
 
     if (WiFi.status() == WL_CONNECTED)
       return;
+    WS_TRACE_START("connect start");
 
     WiFi.mode(WIFI_STA);
     Ws->_wdt->feed();
