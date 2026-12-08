@@ -23,6 +23,7 @@
 #define PICO_CONNECT_TIMEOUT_MS 20000   /*!< Connection timeout (in ms) */
 #define PICO_CONNECT_RETRY_DELAY_MS 200 /*!< delay time between retries. */
 
+#include "pico_wifi_trace.h" // DO NOT MERGE: #1122 trace
 #include "wippersnapper.h"
 
 #include "Adafruit_MQTT.h"
@@ -443,6 +444,7 @@ protected:
 
     if (WiFi.status() == WL_CONNECTED)
       return;
+    WS_TRACE_START("connect start");
 
     WiFi.mode(WIFI_STA);
     Ws->_wdt->feed();
@@ -469,7 +471,11 @@ protected:
           }
         }
         Ws->_wdt->feed();
-        if (_wifiMulti.run(TEN_SECONDS_IN_MS) == WL_CONNECTED) {
+        WS_TRACE_MARK("multi run start");
+        int multiResult = _wifiMulti.run(TEN_SECONDS_IN_MS);
+        WS_TRACE_MARK(multiResult == WL_CONNECTED ? "IP ARRIVED"
+                                                  : "connect failed");
+        if (multiResult == WL_CONNECTED) {
           Ws->_wdt->feed();
           _statusV2 = WS_NET_CONNECTED;
           return;
@@ -485,6 +491,7 @@ protected:
           // single network mode, or the hidden default network
           WiFi.begin(_ssid, _pass);
         }
+        WS_TRACE_MARK("begin returned");
 
         // Use the macro to retry the status check until connected / timed out
         int lastResult = WL_DISCONNECTED;
@@ -494,6 +501,8 @@ protected:
             [](int status) { return status == WL_CONNECTED; }, // check
             PICO_CONNECT_TIMEOUT_MS,      // timeout interval (ms)
             PICO_CONNECT_RETRY_DELAY_MS); // interval between retries
+        WS_TRACE_MARK(lastResult == WL_CONNECTED ? "IP ARRIVED"
+                                                 : "connect failed");
 
         if (lastResult == WL_CONNECTED) {
           _statusV2 = WS_NET_CONNECTED;
