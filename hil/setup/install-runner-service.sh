@@ -4,7 +4,7 @@
 #
 # First install (token from repo Settings > Actions > Runners > New self-hosted runner):
 #   read -rs RUNNER_REG_TOKEN && export RUNNER_REG_TOKEN
-#   sudo --preserve-env=RUNNER_REG_TOKEN hil/setup/run2-runner-service.sh
+#   sudo --preserve-env=RUNNER_REG_TOKEN hil/setup/install-runner-service.sh
 #   unset RUNNER_REG_TOKEN
 # (The token may also be given as the first argument, but then it is visible in `ps`.)
 #
@@ -164,7 +164,7 @@ find "$RDIR" ! -user "$RUSER" -exec chown -h "$RUSER:$RUSER" {} +
 # ---------- 5. Drop-in (R6, R11) ----------
 UNIT_CHANGED=0
 DROPIN_DIR="/etc/systemd/system/$UNIT.d"
-DROPIN_WANT="# Managed by hil/setup/run2-runner-service.sh (RUN-2). Do not edit the generated unit.
+DROPIN_WANT="# Managed by hil/setup/install-runner-service.sh (RUN-2). Do not edit the generated unit.
 [Unit]
 Wants=network-online.target
 After=network-online.target

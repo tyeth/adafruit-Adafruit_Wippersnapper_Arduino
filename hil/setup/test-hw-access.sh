@@ -3,14 +3,14 @@
 # derived from hil-boards.json, with no sudo.
 #
 # Usage:
-#   sudo hil/setup/run3-acceptance-test.sh [--no-disrupt] [--esptool PATH] \
-#        [--run2-test PATH] [--run2-installer PATH] <hil-boards.json> <run3-installer>
+#   sudo hil/setup/test-hw-access.sh [--no-disrupt] [--esptool PATH] \
+#        [--service-test PATH] [--service-installer PATH] <hil-boards.json> <install-hw-access.sh>
 #
 #   --no-disrupt        skip T5 (power-cycles each DUT's hub port)
 #   --esptool PATH      esptool to run as runner (default: ~runner/.local/bin/esptool, else
 #                       esptool on runner's PATH)
-#   --run2-test PATH    RUN-2 acceptance test (default: run2-acceptance-test.sh next to this script)
-#   --run2-installer P  RUN-2 installer (default: run2-runner-service.sh next to this script)
+#   --service-test PATH    RUN-2 acceptance test (default: test-runner-service.sh next to this script)
+#   --service-installer P  RUN-2 installer (default: install-runner-service.sh next to this script)
 #
 # Every hardware action runs as the runner user (sudo -u runner), never as root. Root is only
 # used to inspect state (groups, /proc, sysfs modes, udev) and to run the installers.
@@ -40,21 +40,21 @@ REAPPEAR_S=20
 
 NO_DISRUPT=0
 ESPTOOL=""
-RUN2_TEST="$HERE/run2-acceptance-test.sh"
-RUN2_INSTALLER="$HERE/run2-runner-service.sh"
+RUN2_TEST="$HERE/test-runner-service.sh"
+RUN2_INSTALLER="$HERE/install-runner-service.sh"
 CONFIG=""
 INSTALLER=""
 
 usage() {
-    echo "usage: sudo $0 [--no-disrupt] [--esptool PATH] [--run2-test PATH] [--run2-installer PATH] <hil-boards.json> <run3-installer>" >&2
+    echo "usage: sudo $0 [--no-disrupt] [--esptool PATH] [--service-test PATH] [--service-installer PATH] <hil-boards.json> <install-hw-access.sh>" >&2
     exit 3
 }
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-disrupt) NO_DISRUPT=1 ;;
         --esptool) [ $# -ge 2 ] || usage; ESPTOOL="$2"; shift ;;
-        --run2-test) [ $# -ge 2 ] || usage; RUN2_TEST="$2"; shift ;;
-        --run2-installer) [ $# -ge 2 ] || usage; RUN2_INSTALLER="$2"; shift ;;
+        --service-test) [ $# -ge 2 ] || usage; RUN2_TEST="$2"; shift ;;
+        --service-installer) [ $# -ge 2 ] || usage; RUN2_INSTALLER="$2"; shift ;;
         -h|--help) usage ;;
         -*) echo "unknown option: $1" >&2; usage ;;
         *) if [ -z "$CONFIG" ]; then CONFIG="$1"; elif [ -z "$INSTALLER" ]; then INSTALLER="$1"; else usage; fi ;;
@@ -85,7 +85,7 @@ check() { # check <id> <desc> <command...>; the command may set DETAIL
     if "$@"; then pass "$id" "$desc" "$DETAIL"; else fail "$id" "$desc" "$DETAIL"; fi
 }
 
-TMP="$(mktemp -d /tmp/run3-test.XXXXXX)"; chmod 755 "$TMP"
+TMP="$(mktemp -d /tmp/test-hw-access.XXXXXX)"; chmod 755 "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
 # ---------- helpers ----------

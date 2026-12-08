@@ -147,8 +147,8 @@ To run uhubctl without sudo, run the RUN-3 installer once the board entry
 exists (step 10). It generates the udev rules from `hil-boards.json`:
 
 ```bash
-sudo setup/run3-hw-access.sh --dry-run hil-boards.json   # shows the rules first
-sudo setup/run3-hw-access.sh hil-boards.json
+sudo setup/install-hw-access.sh --dry-run hil-boards.json   # shows the rules first
+sudo setup/install-hw-access.sh hil-boards.json
 ```
 
 It writes `/etc/udev/rules.d/60-hil-serial.rules` (a stable
@@ -387,7 +387,7 @@ in the checkout.
 |---------|-------|
 | `mklittlefs not found on PATH` | step 5; `which mklittlefs` |
 | `no working esptool found on PATH` | step 4; `esptool version` |
-| uhubctl permission denied | step 3: re-run `setup/run3-hw-access.sh`; you're in `plugdev` (`id`); the hub/port is in `hil-boards.json` |
+| uhubctl permission denied | step 3: re-run `setup/install-hw-access.sh`; you're in `plugdev` (`id`); the hub/port is in `hil-boards.json` |
 | DUT serial port not found | `location` hub/port match `uhubctl` output; the port is powered |
 | `node not found on PATH` | step 1; `node --version` (18+) |
 | ProtoMQ port in use | a broker left running: `pgrep -af 'node main.js'`, then kill it |

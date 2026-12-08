@@ -55,7 +55,7 @@ Collect these before step 3. Ask the user for any you can't discover.
 
 ### 3. uhubctl without sudo
 - Check: `uhubctl -l <hub> -p <port>` (no sudo) prints the port status without a permission error.
-- Do (ask first, after step 10's board entry exists): `sudo setup/run3-hw-access.sh --dry-run hil-boards.json`, show the user the rules, then run it without `--dry-run`. Don't hand-write hub rules: they must come from `hil-boards.json`.
+- Do (ask first, after step 10's board entry exists): `sudo setup/install-hw-access.sh --dry-run hil-boards.json`, show the user the rules, then run it without `--dry-run`. Don't hand-write hub rules: they must come from `hil-boards.json`.
 - 🧑 The hub may need to be replugged for the rule to apply.
 - Verify (ask first, it power-cycles the DUT): `uhubctl -l <hub> -p <port> -a cycle`
 - Alternative if the user declines the rule: tests run with `--sudo`, which needs a passwordless sudoers entry for uhubctl (🧑).

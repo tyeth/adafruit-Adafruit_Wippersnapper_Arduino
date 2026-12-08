@@ -3,7 +3,7 @@
 # need, derived from hil-boards.json. Idempotent; safe to re-run after editing the config.
 #
 # Usage:
-#   sudo hil/setup/run3-hw-access.sh [--dry-run] <hil-boards.json>
+#   sudo hil/setup/install-hw-access.sh [--dry-run] <hil-boards.json>
 #
 #   --dry-run   print the rules, helper and changes it would make; write and change nothing
 #               (works without root)
@@ -286,7 +286,7 @@ for d in /sys/bus/usb/devices/*:*/*-port*; do
     f="$d/disable"; [ -e "$f" ] || continue
     pd="$(readlink -f "$d")"
     case "$ALLOWED" in *" $pd "*) continue ;; esac
-    if [ "$(stat -c %G "$f")" != root ] || (( 8#$(stat -c %a "$f") & 022 )); then
+    if [ "$(stat -c %G "$f")" != root ] || (( 8#$(stat -c %a "$f") & 002 )); then
         act "reset $f ($(stat -c '%G %a' "$f")) to root 0644"
         [ $DRY -eq 1 ] || { chown root:root "$f" && chmod 0644 "$f"; } || die "cannot reset $f"
     fi
@@ -297,7 +297,7 @@ for d in /sys/bus/usb/devices/*; do
     case "$ALLOWED" in *" $hd "*) continue ;; esac
     n="$(printf '/dev/bus/usb/%03d/%03d' "$(cat "$d/busnum")" "$(cat "$d/devnum")")"
     [ -e "$n" ] || continue
-    if [ "$(stat -c %G "$n")" != root ] || (( 8#$(stat -c %a "$n") & 022 )); then
+    if [ "$(stat -c %G "$n")" != root ] || (( 8#$(stat -c %a "$n") & 002 )); then
         act "reset hub node $n ($(basename "$hd"), $(stat -c '%G %a' "$n")) to root 0664"
         [ $DRY -eq 1 ] || { chown root:root "$n" && chmod 0664 "$n"; } || die "cannot reset $n"
     fi

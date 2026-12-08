@@ -2,7 +2,7 @@
 # RUN-2 acceptance test: GitHub Actions runner as a persistent, unprivileged systemd service.
 #
 # Usage:
-#   sudo hil/setup/run2-acceptance-test.sh [--no-disrupt] [--after-reboot] <installer-path>
+#   sudo hil/setup/test-runner-service.sh [--no-disrupt] [--after-reboot] <installer-path>
 #
 #   --no-disrupt    skip T10 (crash/stop tests that kill and restart the runner)
 #   --after-reboot  run T11 (runner was listening < 300 s after this boot)
@@ -10,7 +10,7 @@
 # Optional T12 (GitHub API view): export HIL_GH_READ_TOKEN (fine-grained token with
 # Administration: read on the repo) and pass it through sudo without it hitting history:
 #   read -rs HIL_GH_READ_TOKEN && export HIL_GH_READ_TOKEN
-#   sudo --preserve-env=HIL_GH_READ_TOKEN hil/setup/run2-acceptance-test.sh <installer>
+#   sudo --preserve-env=HIL_GH_READ_TOKEN hil/setup/test-runner-service.sh <installer>
 # The token is sent to curl on stdin, never on a command line, and never printed.
 #
 # Output: one "PASS|FAIL|SKIP <id> <description>" line per check, then
@@ -384,10 +384,12 @@ if len(rs) != 1:
 r = rs[0]; labels = [l.get("name") for l in r.get("labels", [])]
 problems = []
 if r.get("status") != "online": problems.append("status=%s" % r.get("status"))
-if "ephemeral" not in r: problems.append("ephemeral field missing")
+# ephemeral is optional in the API response; if absent, T4.3 checks it locally in .runner
+if "ephemeral" not in r: eph = "ephemeral not reported by API (T4.3 checks it locally)"
 elif r["ephemeral"] is not False: problems.append("ephemeral=%s" % r["ephemeral"])
+else: eph = "ephemeral=false"
 if label not in labels: problems.append("labels=%s" % labels)
-print("; ".join(problems) if problems else "online, ephemeral=false, labels=%s" % labels)
+print("; ".join(problems) if problems else "online, %s, labels=%s" % (eph, labels))
 sys.exit(1 if problems else 0)' "$RUNNER_NAME" "$RUNNER_LABEL")"; T12_RC=$?
     if [ $T12_RC -eq 0 ]; then pass T12 "GitHub lists $RUNNER_NAME online, persistent, labelled ($T12_OUT)"
     else fail T12 "GitHub view of $RUNNER_NAME" "$T12_OUT"; fi
