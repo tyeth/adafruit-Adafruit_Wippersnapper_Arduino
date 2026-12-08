@@ -143,28 +143,36 @@ sudo uhubctl
 Note the hub location (e.g. `3-1.3`) and port number for the board entry
 in step 10.
 
-To run uhubctl without sudo, give `dialout` write access to the hub's port
-`disable` files. For a Realtek (`0bda`) hub, create
-`/etc/udev/rules.d/52-uhubctl.rules`:
-
-```
-# uhubctl without sudo: let dialout control port power on Realtek (0bda) hubs
-SUBSYSTEM=="usb", DRIVER=="hub", ATTRS{idVendor}=="0bda", \
-  RUN+="/bin/sh -c \"chown -f root:dialout $sys$devpath/*-port*/disable || true\"", \
-  RUN+="/bin/sh -c \"chmod -f 660 $sys$devpath/*-port*/disable || true\""
-SUBSYSTEM=="usb", DRIVER=="usb", MODE="0664", GROUP="plugdev"
-```
-
-Change `0bda` to your hub's vendor ID (`lsusb`), then reload and replug
-the hub:
+To run uhubctl without sudo, run the RUN-3 installer once the board entry
+exists (step 10). It generates the udev rules from `hil-boards.json`:
 
 ```bash
-sudo udevadm control --reload-rules && sudo udevadm trigger
-uhubctl -l 3-1.3 -p 1 -a cycle   # should work without sudo
+sudo setup/run3-hw-access.sh --dry-run hil-boards.json   # shows the rules first
+sudo setup/run3-hw-access.sh hil-boards.json
 ```
 
-Alternatively, skip the rule and pass `--sudo` to pytest (runs `sudo -n
-uhubctl`, which needs a passwordless sudoers entry for uhubctl).
+It writes `/etc/udev/rules.d/60-hil-serial.rules` (a stable
+`/dev/hil-<board>` symlink for each board's serial port) and
+`/etc/udev/rules.d/60-hil-hub-power.rules`. The second gives group `plugdev`
+power switching on the hubs listed in `hil-boards.json` only: write on the
+listed ports' sysfs `disable` files (and their USB3 peers), and on those
+hubs' usbfs nodes, which uhubctl must open read/write. Other hubs and the
+root hubs stay root-only. It also adds the `runner` user to the groups the
+probes need. Re-run it after changing `location` or `probes`.
+
+Write on a hub's usbfs node lets uhubctl's libusb fallback reach every port
+of that hub, so plug only the DUTs into the listed hubs.
+
+```bash
+uhubctl -l 3-1.3 -p 1 -a cycle   # should work without sudo, as a plugdev member
+```
+
+Earlier versions of this guide had a `52-uhubctl.rules` that gave `dialout`
+every Realtek hub port, and a `52-usb.rules` giving `plugdev` write on every
+USB device. The installer retires both (backups in `/var/backups/hil-run3/`).
+
+Alternatively, pass `--sudo` to pytest (runs `sudo -n uhubctl`, which needs
+a passwordless sudoers entry for uhubctl).
 
 ## 4. esptool
 
@@ -275,7 +283,7 @@ The tests flash the build in the board entry's `firmware_dir`, which must
 hold exactly one `*.combined.bin` and one `*.partitions.bin`, e.g.:
 
 ```
-/home/pi/firmware/feather_esp32_v2/
+/var/lib/hil/firmware/feather_esp32_v2/
   wippersnapper.feather_esp32_v2.littlefs.<version>.combined.bin
   wippersnapper.feather_esp32_v2.littlefs.<version>.partitions.bin
   ... (bootloader, boot_app0, elf, map: ignored)
@@ -286,6 +294,13 @@ Use a build with `WS_HIL_BUILD` defined (`build-hil.yml` writes
 from a `build-hil.yml` run. To test a different dir without editing the
 board entry, pass `--firmware-dir` (or set `FIRMWARE_DIR` for
 `run_firmware_suite.sh`).
+
+Keep `firmware_dir` outside your home directory so the `runner` user can read
+it (`/home/pi` is mode 0700):
+
+```bash
+sudo install -d -o "$USER" -g runner -m 2750 /var/lib/hil/firmware /var/lib/hil/firmware/feather_esp32_v2
+```
 
 ## 10. Board entry
 
@@ -372,7 +387,7 @@ in the checkout.
 |---------|-------|
 | `mklittlefs not found on PATH` | step 5; `which mklittlefs` |
 | `no working esptool found on PATH` | step 4; `esptool version` |
-| uhubctl permission denied | step 3 udev rule, or `--sudo`; you're in `dialout` (`id`) |
+| uhubctl permission denied | step 3: re-run `setup/run3-hw-access.sh`; you're in `plugdev` (`id`); the hub/port is in `hil-boards.json` |
 | DUT serial port not found | `location` hub/port match `uhubctl` output; the port is powered |
 | `node not found on PATH` | step 1; `node --version` (18+) |
 | ProtoMQ port in use | a broker left running: `pgrep -af 'node main.js'`, then kill it |

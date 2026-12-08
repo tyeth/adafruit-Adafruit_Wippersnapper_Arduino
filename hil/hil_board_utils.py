@@ -729,12 +729,14 @@ def find_uhubctl(fallback=UHUBCTL_FALLBACK):
     raise UhubctlError("uhubctl not found on PATH and no fallback path given")
 
 
-def run_uhubctl(args, uhubctl=None, sudo=True):
+def run_uhubctl(args, uhubctl=None, sudo=False):
     """Run uhubctl and return its stdout.
 
-    On Linux uhubctl needs root to switch ports (it writes the sysfs port
-    disable files), so by default it runs under 'sudo -n', which fails
-    instead of prompting if a password would be needed.
+    On Linux uhubctl switches ports by writing the sysfs port disable
+    files. By default it runs as the calling user, who needs write access
+    to them (the HIL udev rule grants it to plugdev for the boards' hub
+    ports). With sudo=True it runs under 'sudo -n', which fails instead of
+    prompting if a password would be needed.
     """
     tool = find_uhubctl(uhubctl) if uhubctl else find_uhubctl()
     cmd = ["sudo", "-n", tool, *args] if sudo else [tool, *args]
@@ -759,22 +761,22 @@ def uhubctl_args(hub, port, action, delay=None):
     return args
 
 
-def _power_on(hub, port, uhubctl=None, sudo=True):
+def _power_on(hub, port, uhubctl=None, sudo=False):
     return run_uhubctl(uhubctl_args(hub, port, "on"), uhubctl, sudo)
 
 
-def _power_off(hub, port, uhubctl=None, sudo=True):
+def _power_off(hub, port, uhubctl=None, sudo=False):
     _run_pre_power_hooks()
     return run_uhubctl(uhubctl_args(hub, port, "off"), uhubctl, sudo)
 
 
-def _power_cycle(hub, port, delay=2, uhubctl=None, sudo=True):
+def _power_cycle(hub, port, delay=2, uhubctl=None, sudo=False):
     """Turn the port off, wait delay seconds, and turn it back on."""
     _run_pre_power_hooks()
     return run_uhubctl(uhubctl_args(hub, port, "cycle", delay), uhubctl, sudo)
 
 
-def power_cycle_board(entry, delay=2, uhubctl=None, sudo=True, confirm_off=False,
+def power_cycle_board(entry, delay=2, uhubctl=None, sudo=False, confirm_off=False,
                       off_timeout=10):
     """Power-cycle the board entry's location and forget its cached port.
 
@@ -1040,7 +1042,7 @@ class SerialMonitor:
             raise SerialError(f"{self.port}: reset failed: {e}") from e
         return self._boot
 
-    def port_reset(self, entry, delay=2, timeout=15, uhubctl=None, sudo=True,
+    def port_reset(self, entry, delay=2, timeout=15, uhubctl=None, sudo=False,
                    confirm_off=False):
         """Power-cycle the board's hub port (entry's location) with uhubctl,
         wait up to timeout seconds for its serial port to re-enumerate,

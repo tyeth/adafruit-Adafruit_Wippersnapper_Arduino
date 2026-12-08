@@ -86,7 +86,7 @@ def parse_args(argv=None):
     parser.add_argument("-o", type=Path, help="write the timestamped capture here")
     parser.add_argument("-sudo", action="store_true",
                         help="run uhubctl under 'sudo -n' (not needed if your user can "
-                             "write the hub's sysfs port files, e.g. via the dialout group)")
+                             "write the hub's sysfs port files, e.g. via the plugdev group)")
     parser.add_argument("-uhubctl", help="path to uhubctl, used if not found on PATH")
     return parser.parse_args(argv)
 
