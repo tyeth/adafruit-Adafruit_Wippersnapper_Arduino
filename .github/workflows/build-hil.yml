@@ -289,6 +289,26 @@ jobs:
           git clone --depth 1 --branch api-v2 https://github.com/adafruit/Wippersnapper_Protobuf.git \
             "$HOME/Wippersnapper_Protobuf"
           git -C "$HOME/Wippersnapper_Protobuf" log -1 --format='Wippersnapper_Protobuf @ %h %s'
+      # The tests run ProtoMQ from ~/ProtoMQ (one-time setup: INSTALL.md
+      # step 6). Pin it to adafruit/ProtoMQ's hil-work branch and re-import
+      # the protos just cloned above, so the broker never encodes with stale
+      # ones. .env.json, node_modules and dist are gitignored, so the hard
+      # reset keeps them.
+      - name: Refresh ProtoMQ (hil-work) and import protos
+        run: |
+          PMQ="$HOME/ProtoMQ"
+          if [ ! -d "$PMQ/.git" ]; then
+            echo "::error::$PMQ not found: set up ProtoMQ for the runner user (hil/INSTALL.md step 6)"
+            exit 1
+          fi
+          cd "$PMQ"
+          git fetch --quiet https://github.com/adafruit/ProtoMQ.git hil-work
+          git checkout --quiet -B hil-work FETCH_HEAD
+          git reset --quiet --hard FETCH_HEAD
+          [ -f .env.json ] || echo '{ "protobufSource": "../Wippersnapper_Protobuf/proto" }' > .env.json
+          npm install --no-audit --no-fund --loglevel=error
+          npm run --silent import-protos
+          git log -1 --format='ProtoMQ @ %h %s'
       # runner.temp persists on a self-hosted runner
       - name: Clean firmware and log dirs
         run: |

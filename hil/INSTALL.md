@@ -210,7 +210,7 @@ cd ~
 git clone https://github.com/adafruit/Wippersnapper_Boards.git
 git clone --branch main https://github.com/adafruit/Wippersnapper_Components.git
 git clone --branch api-v2 https://github.com/adafruit/Wippersnapper_Protobuf.git
-git clone https://github.com/adafruit/ProtoMQ.git
+git clone --branch hil-work https://github.com/adafruit/ProtoMQ.git   # the HIL tests need the hil-work branch
 ```
 
 CI (`build-hil.yml`'s `hil-test` job) re-clones the first three before
@@ -234,7 +234,9 @@ broker, so don't leave one running on port 1884:
 node main.js --mqtt-port=1884 --http-port=5173
 ```
 
-Rerun `npm run import-protos` whenever Wippersnapper_Protobuf changes.
+Rerun `npm run import-protos` whenever Wippersnapper_Protobuf changes. CI
+(`build-hil.yml`'s `hil-test` job) resets `~/ProtoMQ` to `hil-work` and
+re-imports the protos before every run.
 
 ## 7. This repo and the Python venv
 
@@ -379,9 +381,20 @@ cd ~/actions-runner
 sudo ./svc.sh install && sudo ./svc.sh start
 ```
 
-The runner uses the same `~/.config/hil/creds.env`, `~/ProtoMQ` and tools
-set up above. It flashes the run's build artifact, not `firmware_dir`. The job creates its own `hil/venv`
-in the checkout.
+The runner flashes the run's build artifact, not `firmware_dir`, and creates
+its own `hil/venv` in the checkout. It runs as its own user (`runner`, home
+`/home/runner`, mode 0700), so `~` in the jobs is `/home/runner`, not the
+setup user's home. Give that user its own copies of the credentials and
+ProtoMQ:
+
+```bash
+sudo install -d -m 700 -o runner -g runner /home/runner/.config/hil
+sudo install -m 600 -o runner -g runner ~/.config/hil/creds.env /home/runner/.config/hil/creds.env
+sudo -u runner -H bash -c 'cd ~ && git clone --branch hil-work https://github.com/adafruit/ProtoMQ.git && cd ProtoMQ && npm install && echo "{ \"protobufSource\": \"../Wippersnapper_Protobuf/proto\" }" > .env.json && npm run build-web'
+```
+
+The job clones the three Wippersnapper repos and runs `npm run
+import-protos` itself, before every run.
 
 ## Troubleshooting
 
