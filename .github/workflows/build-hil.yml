@@ -8,8 +8,8 @@
 # suite against it. A board's firmware_dir in hil-boards.json is only used for
 # local pytest runs, never by CI.
 #
-# Every run starts with the board's bvt_tests (hil-boards.json): a few build
-# verification tests that touch the whole stack, in order: protobuf bundle
+# Every run starts with the board's smoke_tests (hil-boards.json): a few
+# quick tests that touch the whole stack, in order: protobuf bundle
 # version, WiFi, MQTT, checkin, every component added at once. If they fail, the rest is
 # skipped, so a broken build goes red in minutes. Then one of two modes:
 #   api  - the board's api_tests, which test the firmware's API against
@@ -361,23 +361,23 @@ jobs:
           python3 -m venv --system-site-packages venv
           venv/bin/pip install -q -r requirements.txt
       # The board's hil-boards.json entry lists which tests are in each
-      # suite (bvt_tests, api_tests, system_tests); add tests there, not here.
-      # bvt gates the rest: api and system only run if it passed.
-      - name: "HIL tests: bvt"
-        id: bvt
+      # suite (smoke_tests, api_tests, system_tests); add tests there, not here.
+      # smoke gates the rest: api and system only run if it passed.
+      - name: "HIL tests: smoke"
+        id: smoke
         if: ${{ !cancelled() && steps.venv.outcome == 'success' }}
         working-directory: hil
         env:
           BOARD: ${{ matrix.board }}
-        run: ./run_firmware_suite.sh bvt
+        run: ./run_firmware_suite.sh smoke
       - name: "HIL tests: api"
-        if: ${{ !cancelled() && steps.bvt.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
         working-directory: hil
         env:
           BOARD: ${{ matrix.board }}
         run: ./run_firmware_suite.sh api
       - name: "HIL tests: system"
-        if: ${{ env.HIL_FULL == 'true' && !cancelled() && steps.bvt.outcome == 'success' }}
+        if: ${{ env.HIL_FULL == 'true' && !cancelled() && steps.smoke.outcome == 'success' }}
         working-directory: hil
         env:
           BOARD: ${{ matrix.board }}

@@ -7,7 +7,7 @@
   "auto_reset": true,
   "location": { "hub": "3-1.3", "port": 1 },
   "firmware_dir": "/var/lib/hil/firmware/feather_esp32_v2",
-  "bvt_tests": ["provisioning/test_bundle_version.py::test_protobuf_bundle_version_reported",
+  "smoke_tests": ["provisioning/test_bundle_version.py::test_protobuf_bundle_version_reported",
                 "network/test_wifi.py::test_wifi_connected",
                 "mqtt/test_mqtt.py::test_mqtt_connected",
                 "checkin/test_checkin.py::test_checkin_response_ok",

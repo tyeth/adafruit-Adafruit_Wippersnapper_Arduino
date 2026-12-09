@@ -75,17 +75,17 @@ and a single test by parametrizing it indirectly:
 The board entry picks which tests run on it, with selectors relative to
 this dir: a folder ("provisioning/"), a file ("provisioning/test_secrets.py")
 or a test ("provisioning/test_secrets.py::test_default_secrets"). They're
-split in suites: bvt_tests are a few build verification tests that touch
+split in suites: smoke_tests are a few quick tests that touch
 the whole stack, run in the order listed (CI runs them first, as a gate), api_tests drive the
 firmware's API over ProtoMQ, and system_tests reprovision and reflash the
-board, so they're much slower. A test may be in bvt_tests and another suite:
+board, so they're much slower. A test may be in smoke_tests and another suite:
 
-    "bvt_tests": ["checkin/test_checkin.py::test_checkin_response_ok"],
+    "smoke_tests": ["checkin/test_checkin.py::test_checkin_response_ok"],
     "api_tests": ["checkin/", "digital/"],
     "system_tests": ["provisioning/", "network/", "mqtt/"],
     "skip_tests": []                  # these are reported as skipped
 
---suite bvt, api or system runs only that suite; without it all of them run.
+--suite smoke, api or system runs only that suite; without it all of them run.
 Tests marked slow (minutes each, e.g. the sleep soak tests) are skipped
 unless --run-slow.
 Omit both lists to run every test. Tests outside the selected lists are
@@ -147,7 +147,7 @@ import hil_protomq  # noqa: E402
 
 DEFAULT_BOARDS = HIL_DIR / "hil-boards.json"
 DEFAULT_WS_BOARDS_DIR = "~/Wippersnapper_Boards"
-SUITES = ("bvt", "api", "system")  # the board entry's bvt_tests, api_tests, system_tests
+SUITES = ("smoke", "api", "system")  # the board entry's smoke_tests, api_tests, system_tests
 SECRETS_SUFFIX = ".secrets.json"
 GOOD_SECRETS = "good"  # valid WiFi and IO
 VALID_IO_ONLY = "valid_io_only"
@@ -185,7 +185,7 @@ def pytest_addoption(parser):
                     help="write each test's serial and ProtoMQ logs here "
                          "(default: tmp_path)")
     group.addoption("--suite", choices=SUITES,
-                    help="run only the board entry's bvt_tests, api_tests or "
+                    help="run only the board entry's smoke_tests, api_tests or "
                          "system_tests (default: all of them)")
     group.addoption("--run-slow", action="store_true",
                     help="also run tests marked slow (default: skip them)")
@@ -346,14 +346,14 @@ def pytest_collection_modifyitems(config, items):
         selected.append(item)
     if deselected:
         config.hook.pytest_deselected(items=deselected)
-    if config.getoption("suite") == "bvt" and run:
-        # bvt runs in the order the board entry lists its tests: each one
+    if config.getoption("suite") == "smoke" and run:
+        # smoke runs in the order the board entry lists its tests: each one
         # builds on the last (bundle version, WiFi, MQTT, checkin, adds)
-        def bvt_order(item):
+        def smoke_order(item):
             test_id = item.stash.get(TEST_ID, None)
             return next((n for n, s in enumerate(run)
                          if test_id and _matches(test_id, [s])), len(run))
-        items[:] = sorted(selected, key=bvt_order)
+        items[:] = sorted(selected, key=smoke_order)
         return
     # The api tests first, so their shared flash happens once, up front.
     items[:] = sorted(selected, key=lambda i: not i.stash.get(SHARED_FLASH, False))

@@ -65,19 +65,19 @@ The HIL Host includes its own MQTT broker (ProtoMQ). It is designed to act exact
    probes' readings of its pins.
 6. Stops the broker and saves `<test>.serial.log` and `<test>.protomq.log`.
 
-**Suites:** each board entry lists `bvt_tests` (a few build verification
+**Suites:** each board entry lists `smoke_tests` (a few smoke
 tests that touch the whole stack, run in the order listed: protobuf bundle
 version, WiFi, MQTT, checkin, every component added at once), `api_tests` (component behaviour over the
 API) and `system_tests` (provisioning, network and MQTT failure handling).
-CI runs bvt first and skips the rest if it fails; then api, then system.
+CI runs smoke first and skips the rest if it fails; then api, then system.
 
 **CI:** `build-hil.yml` builds the firmware with `WS_HIL_BUILD` defined
 (this keeps nearby SSIDs out of the public logs). It then runs on the
 self-hosted `ws-hil-01` runner: once per board in `hil-boards.json`, one
 board at a time, `hil-test` re-clones the three Wippersnapper repos,
 downloads that board's `hil-firmware-<board>` build artifact, and runs
-`run_firmware_suite.sh bvt`, then `api` (plus `system` on releases or
-`suite: full`) if bvt passed,
+`run_firmware_suite.sh smoke`, then `api` (plus `system` on releases or
+`suite: full`) if smoke passed,
 against it. So a PR's HIL check tests the PR's own firmware; if a build
 fails, HIL is skipped. Logs and JUnit XML are uploaded as
 `hil-logs-<board>`. CI only runs on the `brentru` fork, and never for PRs
@@ -325,7 +325,7 @@ Edit `hil-boards.json` (or pass your own file with `--boards`):
 - `chip`, `flash_baud`, `read_baud`, `auto_reset`: esptool and serial settings
 - `location`: the uhubctl `hub` and `port` from step 3
 - `firmware_dir`: from step 9
-- `bvt_tests`, `api_tests`, `system_tests`, `skip_tests`: which tests run in each suite
+- `smoke_tests`, `api_tests`, `system_tests`, `skip_tests`: which tests run in each suite
   and which are skipped. A `skip_tests` item is a test path, or a group
   `{"reason": "...", "tests": [paths]}` whose reason shows in each skip
   message (e.g. hardware that isn't wired up yet).
@@ -358,7 +358,7 @@ credentials all work.
 Manually, from `hil/` with the venv active:
 
 ```bash
-pytest firmware --board feather_esp32_v2 --suite bvt --log-cli-level=INFO
+pytest firmware --board feather_esp32_v2 --suite smoke --log-cli-level=INFO
 pytest firmware --board feather_esp32_v2 --suite api --log-cli-level=INFO
 pytest firmware --board feather_esp32_v2 --suite system --log-cli-level=INFO
 pytest firmware/provisioning/ --log-cli-level=INFO   # one folder
@@ -374,7 +374,7 @@ The way CI runs them:
 
 ```bash
 cd hil
-BOARD=feather_esp32_v2 LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh bvt
+BOARD=feather_esp32_v2 LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh smoke
 BOARD=feather_esp32_v2 LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh api
 BOARD=feather_esp32_v2 LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh system
 ```

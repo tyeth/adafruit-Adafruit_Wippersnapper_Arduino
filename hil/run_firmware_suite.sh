@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Runs one suite of hil/firmware tests ("bvt", "api" or "system": the board
-# entry's bvt_tests, api_tests or system_tests in hil-boards.json) against BOARD, for
+# Runs one suite of hil/firmware tests ("smoke", "api" or "system": the board
+# entry's smoke_tests, api_tests or system_tests in hil-boards.json) against BOARD, for
 # build-hil.yml. Expects BOARD and LOG_DIR in the environment, and runs from
 # hil/. FIRMWARE_DIR, if set, overrides the board entry's firmware_dir. A
 # suite the board leaves empty (pytest exit code 5, no tests collected)
@@ -38,10 +38,10 @@ fi
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; return 0; }
 
-# bvt's tests build on each other (bundle version, WiFi, MQTT, checkin), so
+# smoke's tests build on each other (bundle version, WiFi, MQTT, checkin), so
 # stop at its first failure instead of spending minutes on the rest
 suite_args=()
-[ "$suite" = bvt ] && suite_args=(--exitfirst)
+[ "$suite" = smoke ] && suite_args=(--exitfirst)
 
 lf_args=()
 rc_file=""
