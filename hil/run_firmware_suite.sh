@@ -38,6 +38,11 @@ fi
 
 summary() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && echo "$*" >> "$GITHUB_STEP_SUMMARY"; return 0; }
 
+# bvt's tests build on each other (bundle version, WiFi, MQTT, checkin), so
+# stop at its first failure instead of spending minutes on the rest
+suite_args=()
+[ "$suite" = bvt ] && suite_args=(--exitfirst)
+
 lf_args=()
 rc_file=""
 if [ -n "${HIL_RUN_DIR:-}" ]; then
@@ -66,6 +71,7 @@ fi
 venv/bin/pytest firmware --suite "$suite" \
   --board "$BOARD" \
   "${fw_args[@]}" \
+  "${suite_args[@]}" \
   "${lf_args[@]}" \
   --serial-log-dir "$LOG_DIR" \
   --junitxml "$LOG_DIR/junit-$suite.xml" \
