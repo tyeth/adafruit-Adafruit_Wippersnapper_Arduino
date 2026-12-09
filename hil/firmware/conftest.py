@@ -239,12 +239,35 @@ def load_board_entry(path, board=None):
     return matches[0]
 
 
+def _skip_groups(entry):
+    """The board entry's skip_tests as (reason, selectors) pairs. Each item
+    is a test path, or a group {"reason": "...", "tests": [paths]} so the
+    reason shows in the skip message; bare paths get reason None."""
+    groups = []
+    for item in entry.get("skip_tests") or []:
+        if isinstance(item, dict):
+            tests, reason = item.get("tests"), item.get("reason")
+            if (not isinstance(reason, str) or not reason.strip()
+                    or not isinstance(tests, list) or not tests
+                    or not all(isinstance(t, str) and t.strip("/") for t in tests)):
+                raise pytest.UsageError(
+                    f"board '{entry.get('board')}': a 'skip_tests' group needs "
+                    f"a non-empty 'reason' and a list of test paths in 'tests', "
+                    f"got {item!r}")
+            groups.append((reason, [t.rstrip("/") for t in tests]))
+        else:
+            groups.append((None, [item]))
+    return groups
+
+
 def _test_selectors(entry, key):
     """The board entry's api_tests/system_tests/skip_tests list, with trailing '/'
-    stripped, or None if it isn't set."""
+    stripped, or None if it isn't set. skip_tests groups are flattened."""
     selectors = entry.get(key)
     if selectors is None:
         return None
+    if key == "skip_tests" and isinstance(selectors, list):
+        selectors = [s for _, sels in _skip_groups(entry) for s in sels]
     if (not isinstance(selectors, list)
             or not all(isinstance(s, str) and s.strip("/") for s in selectors)):
         raise pytest.UsageError(
@@ -258,6 +281,15 @@ def _matches(test_id, selectors):
     selectors: a folder, a file, or a test with or without its params."""
     return any(test_id == s or test_id.startswith((s + "/", s + "::", s + "["))
                for s in selectors)
+
+
+def _skip_reason(entry, test_id):
+    """The skip message for test_id: its skip_tests group's reason, if any."""
+    reason = f"in skip_tests for board '{entry['board']}'"
+    for why, sels in _skip_groups(entry):
+        if why and _matches(test_id, sels):
+            return f"{reason}: {why}"
+    return reason
 
 
 def _run_selectors(entry, suite):
@@ -303,7 +335,7 @@ def pytest_collection_modifyitems(config, items):
         item.stash[SHARED_FLASH] = _matches(test_id, api)
         if skip and _matches(test_id, skip):
             item.add_marker(pytest.mark.skip(
-                reason=f"in skip_tests for board '{entry['board']}'"))
+                reason=_skip_reason(entry, test_id)))
         elif not run_slow and item.get_closest_marker("slow"):
             item.add_marker(pytest.mark.skip(
                 reason="slow: run with --run-slow"))

@@ -9,7 +9,15 @@
   "firmware_dir": "/var/lib/hil/firmware/feather_esp32_v2",
   "api_tests": ["checkin/", "components/", "digital/", "pwm/", "analog/", "servo/", "ds18x20/", "i2c/", "mqtt_buffers/", "sleep/", "uart/", "pixels/"],
   "system_tests": ["provisioning/", "network/", "mqtt/"],
-  "skip_tests": [],
+  "skip_tests": [
+    { "reason": "NeoPixel/DotStar strands aren't physically hooked up to the bench yet; remove this group once they're wired",
+      "tests": ["pixels/",
+                "checkin/test_checkin_component_adds.py::test_checkin_adds_neopixel",
+                "checkin/test_checkin_component_adds.py::test_checkin_adds_dotstar",
+                "checkin/test_checkin_component_adds.py::test_bug_checkin_pixels_add_initial_write",
+                "components/test_components_add.py::test_adds_runtime_neopixel",
+                "components/test_components_add.py::test_adds_runtime_dotstar"] }
+  ],
   "probes": {
     "digital_gpio": { "type": "mcp23017_gpio", "address": "0x20", "pin_map": { "D14": "GPA1", "D32": "GPA2", "D15": "GPA3", "D33": "GPA4", "D27": "GPA5", "D12": "GPA6", "D13": "GPA7" } },
     "pwm_input": { "type": "pi_gpio", "pin_map": { "D21": "D16" } },

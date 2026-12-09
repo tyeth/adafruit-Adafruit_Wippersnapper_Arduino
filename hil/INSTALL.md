@@ -316,6 +316,9 @@ Edit `hil-boards.json` (or pass your own file with `--boards`):
 - `location`: the uhubctl `hub` and `port` from step 3
 - `firmware_dir`: from step 9
 - `api_tests`, `system_tests`, `skip_tests`: which tests run in each suite
+  and which are skipped. A `skip_tests` item is a test path, or a group
+  `{"reason": "...", "tests": [paths]}` whose reason shows in each skip
+  message (e.g. hardware that isn't wired up yet).
 - `probes`: how the host is wired to the DUT; see [README.md](README.md#probes).
   Tests whose probe is missing are skipped, so start with none if the
   wiring isn't done yet.
