@@ -1,4 +1,8 @@
 pyserial~=3.5
+# CI flashes with the venv's esptool (run_firmware_suite.sh puts venv/bin on PATH);
+# the runner user can't see a pipx install in another user's home. Same
+# version as the bench's pipx esptool.
+esptool==5.5.0
 pytest>=8
 pytest-rerunfailures>=14
 pytest-timeout>=2.3

@@ -11,6 +11,9 @@
 set -uo pipefail
 
 suite="$1"
+# hil_board_utils finds esptool on PATH; use the venv's (requirements.txt),
+# since the runner user has no esptool of its own.
+export PATH="$PWD/venv/bin:$PATH"
 creds=~/.config/hil/creds.env
 if [ -f "$creds" ]; then
   set -a; . "$creds"; set +a

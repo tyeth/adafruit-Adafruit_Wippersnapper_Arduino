@@ -390,6 +390,9 @@ your home. The installer also sets up what the jobs need there:
   copy.
 - `~/ProtoMQ`: ProtoMQ's `hil-work` branch, set up as in step 6.
 
+Jobs don't use your pipx `esptool` (step 4): each job installs the version
+pinned in `hil/requirements.txt` into its venv.
+
 Re-running the installer on a configured host needs no token and doesn't
 restart or re-register the runner. Every job re-clones the three
 Wippersnapper repos, resets `~/ProtoMQ` to `hil-work` and re-imports the
