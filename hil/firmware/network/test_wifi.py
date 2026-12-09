@@ -20,9 +20,11 @@ WIFI_CONNECT_TIMEOUT = 150
 
 
 def ssid_found_pattern(ssid):
-    """The scan line when check_valid_ssid() returns
-    WS_SSID_SCAN_SSID_FOUND: the SSID is printed on the scan's line."""
-    return (r"^Performing a WiFi scan for SSID\.\.\."
+    """The line when check_valid_ssid() returns WS_SSID_SCAN_SSID_FOUND.
+    Older firmware printed it on the scan's line; since the WiFi country
+    support, "WiFi country: ..." follows the scan message, so it's on a line
+    of its own."""
+    return (r"^(?:Performing a WiFi scan for SSID\.\.\.)?"
             rf"SSID \({re.escape(ssid)}\) found! RSSI: -?\d+$")
 
 
