@@ -14,7 +14,7 @@ log = logging.getLogger("hil.uart")
 # The component's name in Wippersnapper_Components, and the Add's name
 NAME = "pms5003"
 # Read every PERIOD seconds
-PERIOD = 10
+PERIOD = 5
 # The Add's serial settings the definition doesn't give
 FORMAT = "PF_8N1"
 SERIAL_TIMEOUT_MS = 1000

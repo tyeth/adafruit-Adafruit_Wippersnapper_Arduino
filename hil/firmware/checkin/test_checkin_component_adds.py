@@ -325,7 +325,7 @@ STRESS_UID_SUFFIX_MAX = 12
 STRESS_MARGIN = 16
 # The digital inputs' timer period (s), and how long every pin may take
 # to report once after checkin
-STRESS_DIGITAL_PERIOD = 10
+STRESS_DIGITAL_PERIOD = 5
 STRESS_EVENT_TIMEOUT = 2 * STRESS_DIGITAL_PERIOD + 10
 D_INPUT = 1
 

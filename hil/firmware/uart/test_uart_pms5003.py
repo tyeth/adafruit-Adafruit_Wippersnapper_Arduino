@@ -47,7 +47,7 @@ DATA_POLL_INTERVAL = 0.5
 REMOVED_BUFFER = 5
 # The Modify's shorter period, in seconds. The sensor stays powered
 # through the Modify, so its readings have already settled.
-MODIFIED_PERIOD = 10
+MODIFIED_PERIOD = 3
 # How many intervals between events to time after the Modify
 MODIFIED_INTERVALS = 3
 # How far an interval between events may be from the period, in seconds.

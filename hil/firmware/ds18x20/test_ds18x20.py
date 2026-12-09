@@ -39,7 +39,7 @@ FAHRENHEIT = "T_OBJECT_TEMPERATURE_FAHRENHEIT"
 # The Add's settings: 12-bit resolution, read every PERIOD seconds, in
 # Celsius unless a test says otherwise
 RESOLUTION = 12
-PERIOD = 10
+PERIOD = 5
 # The Modify's shorter period, in seconds
 MODIFIED_PERIOD = 3
 # How many intervals between events to time after the Modify

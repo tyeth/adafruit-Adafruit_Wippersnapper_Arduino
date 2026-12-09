@@ -41,9 +41,9 @@ EVENT_TIMEOUT = 1
 # SM_TIMER: the Add.period the timer tests set, how long the reporting test
 # samples for, and the shorter period the Modify sets and how many of its
 # publishes are checked (seconds, except MODIFY_SAMPLES)
-TIMER_PERIOD = 10
+TIMER_PERIOD = 5
 TIMER_DURATION = 90
-MODIFY_PERIOD = 5
+MODIFY_PERIOD = 3
 MODIFY_SAMPLES = 10
 # How far each gap between timer publishes may be from the period: as the
 # DUT logs them (serial), and as the broker receives them (adds WiFi jitter)

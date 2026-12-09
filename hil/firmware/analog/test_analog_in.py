@@ -96,7 +96,7 @@ VOLTAGE_LOG_ROUNDING = 0.005
 RAW_NOISE = 0.05
 RAW_NOISE_INLIERS = 0.9
 # SM_TIMER: the Add.period, and how many publishes the test checks
-TIMER_PERIOD = 10
+TIMER_PERIOD = 5
 TIMER_SAMPLES = 3
 # How far each gap between timer publishes, as the DUT logs them, may be
 # from the period

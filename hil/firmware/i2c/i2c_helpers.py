@@ -45,7 +45,7 @@ import pytest
 log = logging.getLogger("hil.i2c")
 
 # Read every PERIOD seconds, unless a test says otherwise
-PERIOD = 10
+PERIOD = 5
 # How long past the period to watch for events after a Remove
 REMOVED_BUFFER = 5
 # How long after checkin the DUT may take to handle a message, as the

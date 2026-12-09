@@ -54,7 +54,7 @@ PROBE_DUTY_ERROR = 0.006  # Pi GPIO probe jitter at 5 kHz: seen up to +/-0.53%
 PERIOD_TOLERANCE = 0.005
 # DS18x20: as test_ds18x20.py
 DS_RESOLUTION = 12
-DS_PERIOD = 10
+DS_PERIOD = 5
 CELSIUS = "T_OBJECT_TEMPERATURE"
 TEMP_RANGE = (5.0, 50.0)
 # How long after its Add the first event of an input or sensor may take
