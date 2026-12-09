@@ -11,14 +11,23 @@
 # Every run starts with the board's smoke_tests (hil-boards.json): a few
 # quick tests that touch the whole stack, in order: protobuf bundle
 # version, WiFi, MQTT, checkin, every component added at once. If they fail, the rest is
-# skipped, so a broken build goes red in minutes. Then one of two modes:
-#   api  - the board's api_tests, which test the firmware's API against
-#          ProtoMQ. Runs on every pull request.
-#   full - api_tests, then system_tests, which reprovision and reflash the
-#          board for every test, so they take much longer. Runs when a
-#          release is published, or by hand: Actions -> Run workflow ->
-#          suite "full", or `gh workflow run build-hil.yml -f suite=full
-#          --ref <branch>`.
+# skipped, so a broken build goes red in minutes. Then one of three suites
+# (worked out once, in hil-matrix):
+#   api     - the board's api_tests, which test the firmware's API against
+#             ProtoMQ. Runs on every pull request.
+#   full    - api_tests, then system_tests, which reprovision and reflash
+#             the board for every test, so they take much longer. Runs when
+#             a release is published, or by hand: Actions -> Run workflow ->
+#             suite "full", or `gh workflow run build-hil.yml -f suite=full
+#             --ref <branch>`.
+#   nightly - nightly_tests, one test per component: the nightly canary.
+#             nightly-hil.yml (on the default branch, where schedules run)
+#             dispatches it with firmware_repo/firmware_ref set, so the
+#             latest adafruit/migrate-api-v2 is built and tested with this
+#             ref's tests.
+#
+# firmware_repo/firmware_ref (manual runs only) build the firmware from
+# another repo or ref; the tests always come from this run's ref.
 #
 # The HIL_* credentials (see hil/firmware/conftest.py) are sourced from
 # ~/.config/hil/creds.env on the HIL host, the same file ~/.bashrc loads for
@@ -29,10 +38,18 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: "api = api_tests only; full = api_tests + system_tests (release suite)"
+        description: "api = api_tests; full = api_tests + system_tests (release suite); nightly = nightly_tests (canary). smoke_tests always run first."
         type: choice
-        options: [api, full]
+        options: [api, full, nightly]
         default: api
+      firmware_repo:
+        description: "Build the firmware from this repo (owner/name); blank = this repo"
+        required: false
+        default: ""
+      firmware_ref:
+        description: "Build the firmware from this ref (branch, tag or SHA); blank = this run's ref"
+        required: false
+        default: ""
   pull_request:
   release:
     types: [published]
@@ -48,7 +65,23 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.boards.outputs.matrix }}
+      suite: ${{ steps.suite.outputs.suite }}
     steps:
+      # The suite to run after smoke, for every event: manual runs pick it,
+      # releases run full, pull requests run api.
+      - name: Pick the suite
+        id: suite
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_SUITE: ${{ inputs.suite }}
+        run: |
+          case "$EVENT" in
+            workflow_dispatch) suite="${INPUT_SUITE:-api}" ;;
+            release)           suite=full ;;
+            *)                 suite=api ;;
+          esac
+          echo "suite=$suite"
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
           sparse-checkout: hil
@@ -85,7 +118,17 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.hil-matrix.outputs.matrix) }}
     steps:
+      # The firmware's source: this run's ref, or firmware_repo/firmware_ref
+      # on a manual (e.g. nightly) run.
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.firmware_repo || github.repository }}
+          ref: ${{ inputs.firmware_ref || '' }}
+      - name: Firmware source
+        env:
+          FW_REPO: ${{ inputs.firmware_repo || github.repository }}
+        run: |
+          git log -1 --format="firmware source: $FW_REPO @ %h %s"
       # Rebuild only when a source file under src/ changed: the finished
       # firmware is cached by a hash of src/**/*.{cpp,c,h}. Bump the vN in the
       # key to force a rebuild after other build inputs change.
@@ -242,7 +285,7 @@ jobs:
             hil-fw/*.partitions.bin
 
   hil-test:
-    name: 🧪HIL ${{ matrix.board }} (${{ (github.event_name == 'release' || inputs.suite == 'full') && 'full' || 'api' }})
+    name: 🧪HIL ${{ matrix.board }} (${{ needs.hil-matrix.outputs.suite }})
     # Flashes this run's build. needs waits for the whole build matrix, so
     # one board's failed build skips HIL for every board.
     needs: [hil-matrix, build]
@@ -270,8 +313,8 @@ jobs:
       group: hil-test-${{ github.event.pull_request.number || github.ref }}-${{ matrix.board }}
       cancel-in-progress: false
     env:
-      # "true" runs system_tests too; see the header comment.
-      HIL_FULL: ${{ github.event_name == 'release' || inputs.suite == 'full' }}
+      # api, full or nightly, from hil-matrix; see the header comment.
+      SUITE: ${{ needs.hil-matrix.outputs.suite }}
     strategy:
       fail-fast: false
       max-parallel: 1
@@ -371,17 +414,23 @@ jobs:
           BOARD: ${{ matrix.board }}
         run: ./run_firmware_suite.sh smoke
       - name: "HIL tests: api"
-        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        if: ${{ (env.SUITE == 'api' || env.SUITE == 'full') && !cancelled() && steps.smoke.outcome == 'success' }}
         working-directory: hil
         env:
           BOARD: ${{ matrix.board }}
         run: ./run_firmware_suite.sh api
       - name: "HIL tests: system"
-        if: ${{ env.HIL_FULL == 'true' && !cancelled() && steps.smoke.outcome == 'success' }}
+        if: ${{ env.SUITE == 'full' && !cancelled() && steps.smoke.outcome == 'success' }}
         working-directory: hil
         env:
           BOARD: ${{ matrix.board }}
         run: ./run_firmware_suite.sh system
+      - name: "HIL tests: nightly"
+        if: ${{ env.SUITE == 'nightly' && !cancelled() && steps.smoke.outcome == 'success' }}
+        working-directory: hil
+        env:
+          BOARD: ${{ matrix.board }}
+        run: ./run_firmware_suite.sh nightly
       - name: Upload HIL logs
         id: upload
         if: always()

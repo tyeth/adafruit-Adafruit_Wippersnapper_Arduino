@@ -78,14 +78,16 @@ or a test ("provisioning/test_secrets.py::test_default_secrets"). They're
 split in suites: smoke_tests are a few quick tests that touch
 the whole stack, run in the order listed (CI runs them first, as a gate), api_tests drive the
 firmware's API over ProtoMQ, and system_tests reprovision and reflash the
-board, so they're much slower. A test may be in smoke_tests and another suite:
+board, so they're much slower. nightly_tests are one test per component,
+for the nightly canary (CI runs them after smoke). A test may be in
+smoke_tests or nightly_tests and another suite:
 
     "smoke_tests": ["checkin/test_checkin.py::test_checkin_response_ok"],
     "api_tests": ["checkin/", "digital/"],
     "system_tests": ["provisioning/", "network/", "mqtt/"],
     "skip_tests": []                  # these are reported as skipped
 
---suite smoke, api or system runs only that suite; without it all of them run.
+--suite smoke, nightly, api or system runs only that suite; without it all of them run.
 Tests marked slow (minutes each, e.g. the sleep soak tests) are skipped
 unless --run-slow.
 Omit both lists to run every test. Tests outside the selected lists are
@@ -147,7 +149,7 @@ import hil_protomq  # noqa: E402
 
 DEFAULT_BOARDS = HIL_DIR / "hil-boards.json"
 DEFAULT_WS_BOARDS_DIR = "~/Wippersnapper_Boards"
-SUITES = ("smoke", "api", "system")  # the board entry's smoke_tests, api_tests, system_tests
+SUITES = ("smoke", "nightly", "api", "system")  # the board entry's <suite>_tests lists
 SECRETS_SUFFIX = ".secrets.json"
 GOOD_SECRETS = "good"  # valid WiFi and IO
 VALID_IO_ONLY = "valid_io_only"
@@ -185,8 +187,8 @@ def pytest_addoption(parser):
                     help="write each test's serial and ProtoMQ logs here "
                          "(default: tmp_path)")
     group.addoption("--suite", choices=SUITES,
-                    help="run only the board entry's smoke_tests, api_tests or "
-                         "system_tests (default: all of them)")
+                    help="run only the board entry's smoke_tests, nightly_tests, "
+                         "api_tests or system_tests (default: all of them)")
     group.addoption("--run-slow", action="store_true",
                     help="also run tests marked slow (default: skip them)")
 

@@ -70,6 +70,9 @@ tests that touch the whole stack, run in the order listed: protobuf bundle
 version, WiFi, MQTT, checkin, every component added at once), `api_tests` (component behaviour over the
 API) and `system_tests` (provisioning, network and MQTT failure handling).
 CI runs smoke first and skips the rest if it fails; then api, then system.
+`nightly_tests` (one test per component) are the nightly canary:
+`nightly-hil.yml` (on the default branch) dispatches `build-hil.yml` with
+`suite=nightly` every night, building the latest `adafruit/migrate-api-v2`.
 
 > **Skipped for now: the protobuf bundle version check**
 > (`provisioning/test_bundle_version.py::test_protobuf_bundle_version_reported`,

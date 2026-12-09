@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Brent Rubell for Adafruit Industries, 2026
+#
+# SPDX-License-Identifier: MIT
+#
+# Nightly HIL canary: builds the latest adafruit/migrate-api-v2 and runs
+# the bench's smoke_tests, then nightly_tests (one test per component; see
+# hil/hil-boards.json), about 11 minutes. A broken bench, DUT or overnight
+# firmware change shows up the next morning.
+#
+# GitHub only fires `schedule` crons from the workflow copy on the default
+# branch, so this file has to live on the default branch (main). Like
+# nightly-migrate-api-v2.yml, it doesn't test anything itself: it dispatches
+# build-hil.yml on HIL_REF, the branch that has build-hil.yml and the tests,
+# with the firmware taken from adafruit/migrate-api-v2.
+name: Nightly HIL canary
+
+on:
+  schedule:
+    # 07:17 UTC (02:17 US Eastern in winter): after the 06:00 UTC nightly
+    # asset build, off the busy top of the hour
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write   # dispatch build-hil.yml
+
+env:
+  # The branch whose build-hil.yml and hil/ tests run. add-hil-ci-cd until
+  # the HIL work is merged into migrate-api-v2.
+  HIL_REF: add-hil-ci-cd
+  FIRMWARE_REPO: adafruit/Adafruit_Wippersnapper_Arduino
+  FIRMWARE_REF: migrate-api-v2
+
+jobs:
+  dispatch:
+    name: Dispatch HIL canary
+    # Only the brentru fork has the HIL bench
+    if: github.repository == 'brentru/Adafruit_Wippersnapper_Arduino'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger build-hil.yml (suite nightly)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/workflows/build-hil.yml/dispatches" \
+            -f ref="$HIL_REF" \
+            -f "inputs[suite]=nightly" \
+            -f "inputs[firmware_repo]=$FIRMWARE_REPO" \
+            -f "inputs[firmware_ref]=$FIRMWARE_REF"
+          echo "dispatched build-hil.yml on $HIL_REF: suite=nightly, firmware $FIRMWARE_REPO@$FIRMWARE_REF"
