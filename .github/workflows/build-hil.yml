@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: MIT
 #
 # HIL CI: builds every board listed in hil/hil-boards.json, then flashes each
-# one on the self-hosted HIL runner (label: wshil) and runs the hil/firmware
-# pytest suite against it.
+# board with this run's build (the hil-firmware-<board> artifact) on the
+# self-hosted HIL runner (label: ws-hil-01) and runs the hil/firmware pytest
+# suite against it. A board's firmware_dir in hil-boards.json is only used for
+# local pytest runs, never by CI.
 #
 # Two modes, over the suites each board's hil-boards.json entry lists:
 #   api  - the board's api_tests, which test the firmware's API against
@@ -32,9 +34,20 @@ on:
   release:
     types: [published]
 
-# One set of physical boards: queue runs instead of overlapping them.
+# No job needs more than read access: checkout, actions/cache, and artifact
+# upload/download within the same run all work with contents: read.
+permissions:
+  contents: read
+
+# One group per PR (per ref for releases and manual runs): a new push replaces
+# only that PR's older pending run, never another PR's. The single ws-hil-01
+# runner is what serializes runs on the one set of physical boards, and each
+# hil-test job refreshes its repos and tests in one job, so runs can't
+# interleave. A second runner with the ws-hil-01 label would let two runs
+# share the boards. cancel-in-progress stays false so a board is never cut off
+# mid-flash.
 concurrency:
-  group: hil-wshil
+  group: hil-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -228,17 +241,31 @@ jobs:
             hil-fw/*.combined.bin
             hil-fw/*.partitions.bin
 
-  hil-prep:
-    name: 🔧HIL prep
-    # Only the brentru fork has the wshil runner, and fork PRs must not run
-    # their code on it.
+  hil-test:
+    name: 🧪HIL ${{ matrix.board }} (${{ (github.event_name == 'release' || inputs.suite == 'full') && 'full' || 'api' }})
+    # Flashes this run's build. needs waits for the whole build matrix, so
+    # one board's failed build skips HIL for every board.
+    needs: [hil-matrix, build]
+    # Only the brentru fork has the ws-hil-01 runner, and fork PRs must not
+    # run their code on it.
     if: >-
       github.repository == 'brentru/Adafruit_Wippersnapper_Arduino' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, wshil]
-    timeout-minutes: 10
+    runs-on: [self-hosted, ws-hil-01]
+    # Provisional cap: the full suite's length isn't measured yet; tighten
+    # once known. Counts each board's runtime on the runner, not queue time.
+    timeout-minutes: 120
+    env:
+      # "true" runs system_tests too; see the header comment.
+      HIL_FULL: ${{ github.event_name == 'release' || inputs.suite == 'full' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.hil-matrix.outputs.matrix) }}
     steps:
+      - uses: actions/checkout@v7
       # conftest reads board definitions from ~/Wippersnapper_Boards; replace
       # it each run so the Pi never tests against a stale copy.
       - name: Refresh Wippersnapper_Boards
@@ -262,37 +289,25 @@ jobs:
           git clone --depth 1 --branch api-v2 https://github.com/adafruit/Wippersnapper_Protobuf.git \
             "$HOME/Wippersnapper_Protobuf"
           git -C "$HOME/Wippersnapper_Protobuf" log -1 --format='Wippersnapper_Protobuf @ %h %s'
-
-  hil-test:
-    name: 🧪HIL ${{ matrix.board }} (${{ (github.event_name == 'release' || inputs.suite == 'full') && 'full' || 'api' }})
-    # For now, flashes the prebuilt firmware in the board entry's firmware_dir
-    # (hil-boards.json) on the HIL host, not the build job's artifact.
-    needs: [hil-matrix, hil-prep]
-    # Only the brentru fork has the wshil runner, and fork PRs must not run
-    # their code on it.
-    if: >-
-      github.repository == 'brentru/Adafruit_Wippersnapper_Arduino' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, wshil]
-    timeout-minutes: 60
-    env:
-      # "true" runs system_tests too; see the header comment.
-      HIL_FULL: ${{ github.event_name == 'release' || inputs.suite == 'full' }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        include: ${{ fromJSON(needs.hil-matrix.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v7
       # runner.temp persists on a self-hosted runner
-      - name: Clean log dir
+      - name: Clean firmware and log dirs
         run: |
+          FIRMWARE_DIR="$RUNNER_TEMP/hil-fw/${{ matrix.board }}"
           LOG_DIR="$RUNNER_TEMP/hil-logs/${{ matrix.board }}"
-          rm -rf "$LOG_DIR"
-          mkdir -p "$LOG_DIR"
+          rm -rf "$FIRMWARE_DIR" "$LOG_DIR"
+          mkdir -p "$FIRMWARE_DIR" "$LOG_DIR"
+          echo "FIRMWARE_DIR=$FIRMWARE_DIR" >> "$GITHUB_ENV"
           echo "LOG_DIR=$LOG_DIR" >> "$GITHUB_ENV"
+      # run_firmware_suite.sh passes FIRMWARE_DIR to pytest as --firmware-dir.
+      - name: Download HIL firmware
+        uses: actions/download-artifact@v7
+        with:
+          name: hil-firmware-${{ matrix.board }}
+          path: ${{ env.FIRMWARE_DIR }}
+      - name: Show flashed firmware
+        run: |
+          ls -l "$FIRMWARE_DIR"
+          echo "Firmware: \`$(basename "$FIRMWARE_DIR"/*.combined.bin)\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Set up HIL venv
         id: venv
         working-directory: hil

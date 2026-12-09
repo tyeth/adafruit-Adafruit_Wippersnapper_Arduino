@@ -183,15 +183,12 @@ input-only on the ESP32: they can't drive PWM, OneWire or pixels.
 
 ## CI firmware
 
-For now, `build-hil.yml`'s `hil-test` job flashes the prebuilt firmware in
-the board entry's `firmware_dir` (`hil-boards.json`, e.g.
-`/home/pi/firmware/feather_esp32_v2`) on the HIL host, not the `build` job's
-artifact, and doesn't wait for `build`. So CI tests whatever is in that dir,
-not the PR's `src/`: copy a new build there (exactly one `*.combined.bin`
-and one `*.partitions.bin`) to test a firmware change.
-`run_firmware_suite.sh` passes `--firmware-dir` only if `FIRMWARE_DIR` is
-set.
+`build-hil.yml`'s `hil-test` job waits for `build`, downloads that run's
+`hil-firmware-<board>` artifact into `$RUNNER_TEMP/hil-fw/<board>`, and
+exports it as `FIRMWARE_DIR`, which `run_firmware_suite.sh` passes to pytest
+as `--firmware-dir`. So a PR's HIL check tests the PR's own `src/`. If a
+build fails, HIL is skipped. The flashed image's name is in the job
+summary.
 
-To go back to testing the `build` artifact, in `hil-test`: add `build` back
-to `needs`, download the `hil-firmware-<board>` artifact into a dir, and
-export that dir as `FIRMWARE_DIR`.
+The board entry's `firmware_dir` (`hil-boards.json`) is only used by manual,
+local pytest runs that don't pass `--firmware-dir`.

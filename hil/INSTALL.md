@@ -23,7 +23,7 @@ The HIL Host includes its own MQTT broker (ProtoMQ). It is designed to act exact
 
 ```
                  GitHub Actions (build-hil.yml)
-                          │ self-hosted runner, label "wshil"
+                          │ self-hosted runner, label "ws-hil-01"
                           ▼
 ┌──────────────────────── HIL host (Raspberry Pi 5) ────────────────────────┐
 │  pytest (hil/firmware)                                                    │
@@ -71,13 +71,14 @@ handling). The api tests run first.
 
 **CI:** `build-hil.yml` builds the firmware with `WS_HIL_BUILD` defined
 (this keeps nearby SSIDs out of the public logs). It then runs on the
-self-hosted `wshil` runner: `hil-prep` re-clones the three Wippersnapper
-repos, and `hil-test` runs `run_firmware_suite.sh api` (plus `system` on
-releases or `suite: full`) once per board in `hil-boards.json`, one board
-at a time. Logs and JUnit XML are uploaded as `hil-logs-<board>`. For now,
-`hil-test` flashes the prebuilt firmware in the board entry's
-`firmware_dir`, not the build job's artifact. CI only runs on the
-`brentru` fork, and never for PRs from other forks.
+self-hosted `ws-hil-01` runner: once per board in `hil-boards.json`, one
+board at a time, `hil-test` re-clones the three Wippersnapper repos,
+downloads that board's `hil-firmware-<board>` build artifact, and runs
+`run_firmware_suite.sh api` (plus `system` on releases or `suite: full`)
+against it. So a PR's HIL check tests the PR's own firmware; if a build
+fails, HIL is skipped. Logs and JUnit XML are uploaded as
+`hil-logs-<board>`. CI only runs on the `brentru` fork, and never for PRs
+from other forks.
 
 
 How to set up a Raspberry Pi as a hardware-in-the-loop (HIL) host and run
@@ -100,7 +101,7 @@ The finished host has:
 | Wippersnapper_Components | `~/Wippersnapper_Components` (`main`) | component definitions (i2c, uart) |
 | Wippersnapper_Protobuf | `~/Wippersnapper_Protobuf` (`api-v2`) | protos for ProtoMQ and the i2c tests |
 | Credentials | `~/.config/hil/creds.env` | WiFi and IO credentials |
-| Firmware | the board entry's `firmware_dir` | the build that gets flashed |
+| Firmware | the board entry's `firmware_dir` | the build manual runs flash (CI flashes its own build) |
 
 ## 1. System packages and permissions
 
@@ -212,7 +213,7 @@ git clone --branch api-v2 https://github.com/adafruit/Wippersnapper_Protobuf.git
 git clone https://github.com/adafruit/ProtoMQ.git
 ```
 
-CI (`build-hil.yml`'s `hil-prep` job) re-clones the first three before
+CI (`build-hil.yml`'s `hil-test` job) re-clones the first three before
 every run. On a manual setup, `git pull` them now and then so the tests
 don't run against stale definitions.
 
@@ -279,8 +280,9 @@ if [ -f ~/.config/hil/creds.env ]; then set -a; . ~/.config/hil/creds.env; set +
 
 ## 9. Firmware
 
-The tests flash the build in the board entry's `firmware_dir`, which must
-hold exactly one `*.combined.bin` and one `*.partitions.bin`, e.g.:
+Manual (local) test runs flash the build in the board entry's
+`firmware_dir`. CI never uses it: it flashes its own build artifact. The dir
+must hold exactly one `*.combined.bin` and one `*.partitions.bin`, e.g.:
 
 ```
 /var/lib/hil/firmware/feather_esp32_v2/
@@ -367,18 +369,18 @@ This writes `junit-<suite>.xml` and the serial logs to `LOG_DIR`. Create
 
 To have `build-hil.yml` run on this host, install a GitHub Actions
 self-hosted runner (repo Settings -> Actions -> Runners -> New self-hosted
-runner, Linux ARM64) under `~/actions-runner`, give it the `wshil` label,
+runner, Linux ARM64) under `~/actions-runner`, give it the `ws-hil-01` label,
 and install it as a service so it survives reboots:
 
 ```bash
 cd ~/actions-runner
 ./config.sh --url https://github.com/<owner>/Adafruit_Wippersnapper_Arduino \
-  --token <token> --labels wshil
+  --token <token> --labels ws-hil-01
 sudo ./svc.sh install && sudo ./svc.sh start
 ```
 
-The runner uses the same `~/.config/hil/creds.env`, `~/ProtoMQ`,
-`firmware_dir` and tools set up above. The job creates its own `hil/venv`
+The runner uses the same `~/.config/hil/creds.env`, `~/ProtoMQ` and tools
+set up above. It flashes the run's build artifact, not `firmware_dir`. The job creates its own `hil/venv`
 in the checkout.
 
 ## Troubleshooting

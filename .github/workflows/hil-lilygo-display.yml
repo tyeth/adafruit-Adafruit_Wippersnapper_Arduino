@@ -36,13 +36,15 @@ on:
         default: ""
 
 permissions:
-  contents: write        # upload the proof image to the hil-proof release
-  pull-requests: write   # post the sticky proof report comment
+  contents: read
 
 jobs:
   hil-display:
     name: 🖥️ flash + checkin + i8080 display + camera
-    runs-on: ubuntu-latest   # switch to [self-hosted, hil] if the controller is LAN-only
+    runs-on: ubuntu-latest   # switch to [self-hosted, ws-hil-01] if the controller is LAN-only
+    permissions:
+      contents: write        # create the hil-proof release and upload the proof image to it
+      pull-requests: write   # gh pr comment: post the proof report to pr_number
     steps:
       - uses: actions/checkout@v7
 

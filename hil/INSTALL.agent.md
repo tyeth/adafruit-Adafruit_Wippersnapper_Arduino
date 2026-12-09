@@ -160,10 +160,10 @@ BOARD=$BOARD LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh system
 - 🧑 The user has to get a registration token (repo Settings → Actions → Runners → New self-hosted runner, Linux ARM64). Never ask them to paste the token into chat; have them run `config.sh` themselves:
   ```bash
   cd ~/actions-runner
-  ./config.sh --url https://github.com/<owner>/Adafruit_Wippersnapper_Arduino --token <token> --labels wshil
+  ./config.sh --url https://github.com/<owner>/Adafruit_Wippersnapper_Arduino --token <token> --labels ws-hil-01
   sudo ./svc.sh install && sudo ./svc.sh start
   ```
-- Verify: the Check passes. The runner shows as Idle with the `wshil` label.
+- Verify: the Check passes. The runner shows as Idle with the `ws-hil-01` label.
 
 ## Done check
 
