@@ -72,7 +72,7 @@ PIXELS_GREEN = 0x0000FF00
 # UART: how long the PMS5003 may take to publish an event holding
 # readings, skipping those whose reads all failed while it warms up (as
 # test_uart_pms5003.py), and how often to poll the broker
-UART_DATA_TIMEOUT = 180
+UART_DATA_TIMEOUT = 60
 UART_POLL_INTERVAL = 0.5
 
 def power_on(board, power):

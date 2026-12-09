@@ -41,7 +41,7 @@ log = logging.getLogger("hil.uart")
 FIRST_EVENT_TIMEOUT = PERIOD + 10
 # How long to wait for the first event holding readings, skipping events
 # whose reads all failed (no events), and how often to poll the broker
-DATA_TIMEOUT = 180
+DATA_TIMEOUT = 60
 DATA_POLL_INTERVAL = 0.5
 # How long past the period to watch for events after a Remove
 REMOVED_BUFFER = 5
