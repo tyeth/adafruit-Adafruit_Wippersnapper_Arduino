@@ -160,6 +160,8 @@ def _assert_pwm(pulse_probe, pin, duty_cycle, resolution, frequency):
 def test_pwm_duty_cycle_sweep(board, board_definition, secrets_name,
                               flashed_board, serial, power, device_uid,
                               protomq, pulse_probe, pwm_pin, checkin):
+    """Writing the PWM pin 25%, 50% and 75% duty drives it at each duty,
+    at the Add's frequency, as the pulse probe measures."""
     # --- Arrange ------------------------------------------------------
     # DUT checks in and adds the PWM pin at 5 kHz, 12-bit
     uid = checkin()
