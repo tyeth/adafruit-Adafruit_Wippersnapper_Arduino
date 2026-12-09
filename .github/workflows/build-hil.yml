@@ -328,6 +328,19 @@ jobs:
           mkdir -p "$FIRMWARE_DIR" "$LOG_DIR"
           echo "FIRMWARE_DIR=$FIRMWARE_DIR" >> "$GITHUB_ENV"
           echo "LOG_DIR=$LOG_DIR" >> "$GITHUB_ENV"
+      # Per run and board, kept across "Re-run failed jobs" attempts (same
+      # run_id): run_firmware_suite.sh keeps pytest's cache and each suite's
+      # result here, so a re-run runs only the tests that failed. Runs older
+      # than 14 days are removed.
+      - name: Set up re-run state
+        run: |
+          find "$HOME/hil-runs" -mindepth 1 -maxdepth 1 -type d -mtime +14 -exec rm -rf {} + 2>/dev/null || true
+          HIL_RUN_DIR="$HOME/hil-runs/${{ github.run_id }}/${{ matrix.board }}"
+          mkdir -p "$HIL_RUN_DIR"
+          echo "HIL_RUN_DIR=$HIL_RUN_DIR" >> "$GITHUB_ENV"
+          echo "HIL_RUN_ATTEMPT=${{ github.run_attempt }}" >> "$GITHUB_ENV"
+          echo "attempt ${{ github.run_attempt }}, state in $HIL_RUN_DIR:"
+          ls -l "$HIL_RUN_DIR"
       # run_firmware_suite.sh passes FIRMWARE_DIR to pytest as --firmware-dir.
       - name: Download HIL firmware
         uses: actions/download-artifact@v7

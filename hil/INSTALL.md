@@ -80,6 +80,13 @@ fails, HIL is skipped. Logs and JUnit XML are uploaded as
 `hil-logs-<board>`. CI only runs on the `brentru` fork, and never for PRs
 from other forks.
 
+**Re-running failed tests:** in a failed run, *Re-run failed jobs* re-runs
+only the tests that failed. Each suite keeps pytest's cache and its result
+in `~/hil-runs/<run_id>/<board>/` on the HIL host (kept 14 days), so on a
+re-run a suite that passed runs nothing, a failed one runs `pytest
+--last-failed`, and one whose attempt timed out or was cancelled runs in
+full.
+
 
 How to set up a Raspberry Pi as a hardware-in-the-loop (HIL) host and run
 the tests in `hil/` against a board under test (DUT). Written against a
