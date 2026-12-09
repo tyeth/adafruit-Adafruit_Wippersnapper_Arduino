@@ -75,14 +75,17 @@ and a single test by parametrizing it indirectly:
 The board entry picks which tests run on it, with selectors relative to
 this dir: a folder ("provisioning/"), a file ("provisioning/test_secrets.py")
 or a test ("provisioning/test_secrets.py::test_default_secrets"). They're
-split in two suites: api_tests drive the firmware's API over ProtoMQ, and
-system_tests reprovision and reflash the board, so they're much slower:
+split in suites: bvt_tests are a few build verification tests that touch
+the whole stack (CI runs them first, as a gate), api_tests drive the
+firmware's API over ProtoMQ, and system_tests reprovision and reflash the
+board, so they're much slower. A test may be in bvt_tests and another suite:
 
+    "bvt_tests": ["checkin/test_checkin.py::test_checkin_response_ok"],
     "api_tests": ["checkin/", "digital/"],
     "system_tests": ["provisioning/", "network/", "mqtt/"],
     "skip_tests": []                  # these are reported as skipped
 
---suite api or --suite system runs only that suite; without it both run.
+--suite bvt, api or system runs only that suite; without it all of them run.
 Tests marked slow (minutes each, e.g. the sleep soak tests) are skipped
 unless --run-slow.
 Omit both lists to run every test. Tests outside the selected lists are
@@ -144,7 +147,7 @@ import hil_protomq  # noqa: E402
 
 DEFAULT_BOARDS = HIL_DIR / "hil-boards.json"
 DEFAULT_WS_BOARDS_DIR = "~/Wippersnapper_Boards"
-SUITES = ("api", "system")  # the board entry's api_tests, system_tests
+SUITES = ("bvt", "api", "system")  # the board entry's bvt_tests, api_tests, system_tests
 SECRETS_SUFFIX = ".secrets.json"
 GOOD_SECRETS = "good"  # valid WiFi and IO
 VALID_IO_ONLY = "valid_io_only"
@@ -182,8 +185,8 @@ def pytest_addoption(parser):
                     help="write each test's serial and ProtoMQ logs here "
                          "(default: tmp_path)")
     group.addoption("--suite", choices=SUITES,
-                    help="run only the board entry's api_tests or system_tests "
-                         "(default: both)")
+                    help="run only the board entry's bvt_tests, api_tests or "
+                         "system_tests (default: all of them)")
     group.addoption("--run-slow", action="store_true",
                     help="also run tests marked slow (default: skip them)")
 

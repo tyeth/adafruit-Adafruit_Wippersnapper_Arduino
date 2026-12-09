@@ -3,8 +3,8 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# Runs one suite of hil/firmware tests ("api" or "system": the board
-# entry's api_tests or system_tests in hil-boards.json) against BOARD, for
+# Runs one suite of hil/firmware tests ("bvt", "api" or "system": the board
+# entry's bvt_tests, api_tests or system_tests in hil-boards.json) against BOARD, for
 # build-hil.yml. Expects BOARD and LOG_DIR in the environment, and runs from
 # hil/. FIRMWARE_DIR, if set, overrides the board entry's firmware_dir. A
 # suite the board leaves empty (pytest exit code 5, no tests collected)
