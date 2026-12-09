@@ -39,17 +39,6 @@ on:
 permissions:
   contents: read
 
-# One group per PR (per ref for releases and manual runs): a new push replaces
-# only that PR's older pending run, never another PR's. The single ws-hil-01
-# runner is what serializes runs on the one set of physical boards, and each
-# hil-test job refreshes its repos and tests in one job, so runs can't
-# interleave. A second runner with the ws-hil-01 label would let two runs
-# share the boards. cancel-in-progress stays false so a board is never cut off
-# mid-flash.
-concurrency:
-  group: hil-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
-
 jobs:
   hil-matrix:
     name: 📋HIL board matrix
@@ -264,6 +253,19 @@ jobs:
     # Provisional cap: the full suite's length isn't measured yet; tighten
     # once known. Counts each board's runtime on the runner, not queue time.
     timeout-minutes: 120
+    # Queue on the bench only: builds of a newer push run right away, and only
+    # this job waits. One group per PR and board (per ref for releases and
+    # manual runs), so a new push replaces only that PR's older pending
+    # hil-test, never another PR's, and the board in the group keeps matrix
+    # entries from replacing each other. The single ws-hil-01 runner is what
+    # serializes jobs on the one set of physical boards; each hil-test job
+    # refreshes its repos and tests in one job, so runs can't interleave. A
+    # second runner with the ws-hil-01 label would let two runs share the
+    # boards. cancel-in-progress stays false so a board is never cut off
+    # mid-flash.
+    concurrency:
+      group: hil-test-${{ github.event.pull_request.number || github.ref }}-${{ matrix.board }}
+      cancel-in-progress: false
     env:
       # "true" runs system_tests too; see the header comment.
       HIL_FULL: ${{ github.event_name == 'release' || inputs.suite == 'full' }}
