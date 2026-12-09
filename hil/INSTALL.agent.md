@@ -157,13 +157,14 @@ BOARD=$BOARD LOG_DIR=/tmp/hil-logs ./run_firmware_suite.sh system
 
 ### 13. Self-hosted runner (optional, 🧑)
 - Check: `systemctl list-units 'actions.runner.*' --no-legend` shows an active unit.
-- 🧑 The user has to get a registration token (repo Settings → Actions → Runners → New self-hosted runner, Linux ARM64). Never ask them to paste the token into chat; have them run `config.sh` themselves:
+- 🧑 The user has to get a registration token (repo Settings → Actions → Runners → New self-hosted runner). Never ask them to paste the token into chat; have them run the installer themselves, from `hil/`:
   ```bash
-  cd ~/actions-runner
-  ./config.sh --url https://github.com/<owner>/Adafruit_Wippersnapper_Arduino --token <token> --labels ws-hil-01
-  sudo ./svc.sh install && sudo ./svc.sh start
+  read -rs RUNNER_REG_TOKEN && export RUNNER_REG_TOKEN
+  sudo --preserve-env=RUNNER_REG_TOKEN setup/install-runner-service.sh
+  unset RUNNER_REG_TOKEN
   ```
-- Verify: the Check passes. The runner shows as Idle with the `ws-hil-01` label.
+  It also copies the user's `~/.config/hil/creds.env` (step 8) and sets up ProtoMQ (`hil-work`) in `/home/runner`, where the jobs run.
+- Verify: `sudo setup/test-runner-service.sh --no-disrupt setup/install-runner-service.sh` ends with `RESULT: PASS`, and the runner shows as Idle with the `ws-hil-01` label.
 
 ## Done check
 

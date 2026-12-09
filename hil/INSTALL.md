@@ -369,32 +369,32 @@ This writes `junit-<suite>.xml` and the serial logs to `LOG_DIR`. Create
 
 ## 13. Self-hosted CI runner (optional)
 
-To have `build-hil.yml` run on this host, install a GitHub Actions
-self-hosted runner (repo Settings -> Actions -> Runners -> New self-hosted
-runner, Linux ARM64) under `~/actions-runner`, give it the `ws-hil-01` label,
-and install it as a service so it survives reboots:
+To have `build-hil.yml` run on this host, run the RUN-2 installer. It
+creates an unprivileged `runner` user, registers the runner as `ws-hil-01`
+(label `ws-hil-01`) and installs it as a systemd service that survives
+reboots and crashes. Get a registration token from repo Settings -> Actions
+-> Runners -> New self-hosted runner, then, from `hil/`:
 
 ```bash
-cd ~/actions-runner
-./config.sh --url https://github.com/<owner>/Adafruit_Wippersnapper_Arduino \
-  --token <token> --labels ws-hil-01
-sudo ./svc.sh install && sudo ./svc.sh start
+read -rs RUNNER_REG_TOKEN && export RUNNER_REG_TOKEN
+sudo --preserve-env=RUNNER_REG_TOKEN setup/install-runner-service.sh
+unset RUNNER_REG_TOKEN
+sudo setup/test-runner-service.sh --no-disrupt setup/install-runner-service.sh   # acceptance test
 ```
 
-The runner flashes the run's build artifact, not `firmware_dir`, and creates
-its own `hil/venv` in the checkout. It runs as its own user (`runner`, home
-`/home/runner`, mode 0700), so `~` in the jobs is `/home/runner`, not the
-setup user's home. Give that user its own copies of the credentials and
-ProtoMQ:
+Jobs run as `runner`, so `~` in a job is `/home/runner` (mode 0700), not
+your home. The installer also sets up what the jobs need there:
 
-```bash
-sudo install -d -m 700 -o runner -g runner /home/runner/.config/hil
-sudo install -m 600 -o runner -g runner ~/.config/hil/creds.env /home/runner/.config/hil/creds.env
-sudo -u runner -H bash -c 'cd ~ && git clone --branch hil-work https://github.com/adafruit/ProtoMQ.git && cd ProtoMQ && npm install && echo "{ \"protobufSource\": \"../Wippersnapper_Protobuf/proto\" }" > .env.json && npm run build-web'
-```
+- `~/.config/hil/creds.env`: a copy of your `~/.config/hil/creds.env` from
+  step 8 (or `HIL_CREDS_SRC`). Re-run the installer after you change your
+  copy.
+- `~/ProtoMQ`: ProtoMQ's `hil-work` branch, set up as in step 6.
 
-The job clones the three Wippersnapper repos and runs `npm run
-import-protos` itself, before every run.
+Re-running the installer on a configured host needs no token and doesn't
+restart or re-register the runner. Every job re-clones the three
+Wippersnapper repos, resets `~/ProtoMQ` to `hil-work` and re-imports the
+protos. It flashes the run's build artifact, not `firmware_dir`, and creates
+its own `hil/venv` in the checkout.
 
 ## Troubleshooting
 

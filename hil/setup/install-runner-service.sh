@@ -15,6 +15,14 @@
 # Environment:
 #   RUNNER_REG_TOKEN  registration token (only needed until the runner is registered)
 #   HIL_RUNNER_REPO   owner/name of the repository (default brentru/Adafruit_Wippersnapper_Arduino)
+#   HIL_CREDS_SRC     creds.env to give the runner (default: ~/.config/hil/creds.env of the
+#                     user who ran sudo)
+#
+# Also sets up what the HIL jobs need in the runner's own home (jobs run with ~ = /home/runner):
+#   - ~/.config/hil/creds.env: copied from HIL_CREDS_SRC, re-copied whenever the source changes
+#   - ~/ProtoMQ: adafruit/ProtoMQ on hil-work, npm installed, protos imported, web built.
+#     Only created if missing; build-hil.yml resets it to hil-work and re-imports the protos
+#     before every run.
 #
 # Out of scope (RUN-3): dialout/gpio/plugdev groups, udev rules.
 
@@ -34,6 +42,13 @@ WORK="_work"
 DEPS_MARKER="$RHOME/.run2-deps-installed"
 NEEDRESTART_CONF="/etc/needrestart/conf.d/actions_runner_services.conf"
 LISTEN_RE="Listening for Jobs"
+CREDS_DST="$RHOME/.config/hil/creds.env"
+PMQ_DIR="$RHOME/ProtoMQ"
+PMQ_URL="https://github.com/adafruit/ProtoMQ.git"
+PMQ_BRANCH="hil-work"
+PROTO_DIR="$RHOME/Wippersnapper_Protobuf"
+PROTO_URL="https://github.com/adafruit/Wippersnapper_Protobuf.git"
+PROTO_BRANCH="api-v2"
 
 # Take the token, then remove it from the environment and the positional parameters.
 TOKEN="${1:-${RUNNER_REG_TOKEN:-}}"
@@ -148,6 +163,63 @@ else
 fi
 TOKEN=""
 
+# ---------- 3b. HIL job prerequisites in the runner's home ----------
+# Run a command as runner, in its home, with a clean environment.
+as_runner() {
+    (cd "$RHOME" && runuser -u "$RUSER" -- env -i \
+        HOME="$RHOME" USER="$RUSER" LOGNAME="$RUSER" SHELL=/bin/bash LANG=C.UTF-8 \
+        PATH=/usr/local/bin:/usr/bin:/bin "$@")
+}
+
+PREREQ_WARN=0
+if [ -n "${HIL_CREDS_SRC:-}" ]; then
+    CREDS_SRC="$HIL_CREDS_SRC"
+elif [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
+    CREDS_SRC="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/hil/creds.env"
+else
+    CREDS_SRC=""
+fi
+install -d -m 700 -o "$RUSER" -g "$RUSER" "$RHOME/.config" "$RHOME/.config/hil"
+if [ -n "$CREDS_SRC" ] && [ -f "$CREDS_SRC" ]; then
+    if ! cmp -s "$CREDS_SRC" "$CREDS_DST"; then
+        log "copying $CREDS_SRC to $CREDS_DST"
+        install -m 600 -o "$RUSER" -g "$RUSER" "$CREDS_SRC" "$CREDS_DST"
+    else
+        log "$CREDS_DST is up to date"
+    fi
+elif [ -f "$CREDS_DST" ]; then
+    log "WARNING: no creds source (${CREDS_SRC:-set HIL_CREDS_SRC}); keeping existing $CREDS_DST"
+else
+    log "WARNING: no creds source (${CREDS_SRC:-set HIL_CREDS_SRC}) and no $CREDS_DST; HIL tests that need credentials will fail"
+    PREREQ_WARN=1
+fi
+[ ! -f "$CREDS_DST" ] || { chown "$RUSER:$RUSER" "$CREDS_DST"; chmod 600 "$CREDS_DST"; }
+
+if [ -d "$PMQ_DIR/.git" ]; then
+    log "ProtoMQ already in $PMQ_DIR (build-hil.yml keeps it on $PMQ_BRANCH)"
+elif ! command -v npm >/dev/null 2>&1; then
+    log "WARNING: npm not found; install Node.js 18+ (hil/INSTALL.md step 1) and re-run to set up ProtoMQ"
+    PREREQ_WARN=1
+else
+    [ -e "$PMQ_DIR" ] && die "$PMQ_DIR exists but is not a git checkout; inspect and remove it by hand"
+    if [ ! -d "$PROTO_DIR/.git" ]; then
+        log "cloning Wippersnapper_Protobuf ($PROTO_BRANCH) for ProtoMQ's first proto import"
+        as_runner git clone --quiet --depth 1 --branch "$PROTO_BRANCH" "$PROTO_URL" "$PROTO_DIR"
+    fi
+    log "setting up ProtoMQ ($PMQ_BRANCH) in $PMQ_DIR"
+    STAGE="$RHOME/.ProtoMQ.staging"
+    rm -rf "$STAGE"
+    as_runner git clone --quiet --branch "$PMQ_BRANCH" "$PMQ_URL" "$STAGE"
+    printf '%s\n' '{ "protobufSource": "../Wippersnapper_Protobuf/proto" }' |
+        as_runner tee "$STAGE/.env.json" >/dev/null
+    # .env.json's path is relative to the checkout, so import from the final location.
+    mv "$STAGE" "$PMQ_DIR"
+    as_runner bash -c 'cd ~/ProtoMQ && npm install --no-audit --no-fund --loglevel=error &&
+                       npm run --silent import-protos && npm run --silent build-web' ||
+        { rm -rf "$PMQ_DIR"; die "ProtoMQ setup failed; removed $PMQ_DIR so a re-run starts clean"; }
+    log "ProtoMQ ready: $(as_runner git -C "$PMQ_DIR" log -1 --format='%h %s')"
+fi
+
 # ---------- 4. systemd service (R5) ----------
 UNIT="$(cat "$RDIR/.service" 2>/dev/null || true)"
 if [ -z "$UNIT" ] || [ ! -f "/etc/systemd/system/$UNIT" ]; then
@@ -229,4 +301,5 @@ if [ $STARTED -eq 1 ]; then
         die "$UNIT started but did not report '$LISTEN_RE' within 60 s (see journalctl -u $UNIT)"
     log "$UNIT is listening for jobs"
 fi
+[ $PREREQ_WARN -eq 0 ] || log "WARNING: HIL job prerequisites incomplete (see warnings above)"
 log "done: $UNIT"

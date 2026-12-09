@@ -240,6 +240,21 @@ UNITS="$(systemctl list-unit-files 'actions.runner.*' --no-legend 2>/dev/null | 
 NU="$(printf '%s\n' "$UNITS" | grep -c .)"
 check T8 "exactly one actions.runner.* unit file" "found $NU: $(echo $UNITS)" [ "$NU" -eq 1 ]
 
+# ---------- T13 HIL job prerequisites in the runner's home ----------
+CREDS="$RHOME/.config/hil/creds.env"; PMQ="$RHOME/ProtoMQ"
+check T13.1 "$CREDS exists" "missing" [ -f "$CREDS" ]
+CST="$(stat -c '%U %a' "$CREDS" 2>/dev/null)"
+check T13.2 "creds.env owned by $RUSER, mode 600" "owner/mode '$CST'" [ "$CST" = "$RUSER 600" ]
+DST="$(stat -c '%U %a' "$RHOME/.config/hil" 2>/dev/null)"
+check T13.3 "~/.config/hil owned by $RUSER, mode 700" "owner/mode '$DST'" [ "$DST" = "$RUSER 700" ]
+PBR="$(runuser -u "$RUSER" -- git -C "$PMQ" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+check T13.4 "$PMQ is a checkout on hil-work" "branch '${PBR:-no checkout}'" [ "$PBR" = hil-work ]
+PMQ_BAD=""
+for f in .env.json node_modules protobufs.js; do [ -e "$PMQ/$f" ] || PMQ_BAD="$PMQ_BAD $f"; done
+check T13.5 "ProtoMQ has .env.json, node_modules, protobufs.js" "missing:$PMQ_BAD" [ -z "$PMQ_BAD" ]
+POWN="$(find "$PMQ" -maxdepth 1 ! -user "$RUSER" 2>/dev/null | head -3)"
+check T13.6 "ProtoMQ owned by $RUSER" "${POWN:-dir missing}" bash -c '[ -d "$1" ] && [ -z "$2" ]' _ "$PMQ" "$POWN"
+
 # ---------- T9 installer idempotence ----------
 if [ -f "$INSTALLER" ]; then
     PID_BEFORE="$(main_pid)"; MT_BEFORE="$(stat -c %y "$RDIR/.runner" 2>/dev/null)"
