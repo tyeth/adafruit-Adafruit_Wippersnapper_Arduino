@@ -71,6 +71,18 @@ version, WiFi, MQTT, checkin, every component added at once), `api_tests` (compo
 API) and `system_tests` (provisioning, network and MQTT failure handling).
 CI runs smoke first and skips the rest if it fails; then api, then system.
 
+> **Skipped for now: the protobuf bundle version check**
+> (`provisioning/test_bundle_version.py::test_protobuf_bundle_version_reported`,
+> first in `smoke_tests`). It checks that the firmware's protos match the
+> Wippersnapper_Protobuf `api-v2` checkout that ProtoMQ imports. They don't
+> yet: the firmware's generated protos are `2.0.0-alpha.1`
+> (`src/protos/VERSION`), while `api-v2` is at `2.0.0-alpha.6`. That's a
+> known gap until the firmware's protos are regenerated, not a bench
+> problem, so the test is in the board entry's `skip_tests` with that
+> reason. Until then ProtoMQ runs newer protos than the firmware, so a test
+> that fails on a renamed or changed field may be this gap. Remove the skip
+> once `src/protos/VERSION` matches `api-v2`'s `VERSION`.
+
 **CI:** `build-hil.yml` builds the firmware with `WS_HIL_BUILD` defined
 (this keeps nearby SSIDs out of the public logs). It then runs on the
 self-hosted `ws-hil-01` runner: once per board in `hil-boards.json`, one

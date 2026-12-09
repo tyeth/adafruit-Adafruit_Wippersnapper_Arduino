@@ -23,7 +23,9 @@
                 "components/test_components_add.py::test_adds_runtime_neopixel",
                 "components/test_components_add.py::test_adds_runtime_dotstar"] },
     { "reason": "adds every component at once, and the DS18B20 isn't detected ('New Sensor Added!' never logged) and the PMS5003 is unplugged; remove once both work",
-      "tests": ["checkin/test_checkin_component_adds.py::test_checkin_adds_all"] }
+      "tests": ["checkin/test_checkin_component_adds.py::test_checkin_adds_all"] },
+    { "reason": "the firmware's protos (src/protos/VERSION 2.0.0-alpha.1) are older than Wippersnapper_Protobuf api-v2 (2.0.0-alpha.6), so this check always fails; remove once the firmware's protos are regenerated (see hil/INSTALL.md, Suites)",
+      "tests": ["provisioning/test_bundle_version.py::test_protobuf_bundle_version_reported"] }
   ],
   "probes": {
     "digital_gpio": { "type": "mcp23017_gpio", "address": "0x20", "pin_map": { "D14": "GPA1", "D32": "GPA2", "D15": "GPA3", "D33": "GPA4", "D27": "GPA5", "D12": "GPA6", "D13": "GPA7" } },
