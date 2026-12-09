@@ -9,8 +9,8 @@
 # local pytest runs, never by CI.
 #
 # Every run starts with the board's bvt_tests (hil-boards.json): a few build
-# verification tests that touch the whole stack (checkin, every component
-# added at once, protobuf bundle version, MQTT). If they fail, the rest is
+# verification tests that touch the whole stack, in order: protobuf bundle
+# version, WiFi, MQTT, checkin, every component added at once. If they fail, the rest is
 # skipped, so a broken build goes red in minutes. Then one of two modes:
 #   api  - the board's api_tests, which test the firmware's API against
 #          ProtoMQ. Runs on every pull request.

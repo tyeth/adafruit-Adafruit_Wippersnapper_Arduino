@@ -76,7 +76,7 @@ The board entry picks which tests run on it, with selectors relative to
 this dir: a folder ("provisioning/"), a file ("provisioning/test_secrets.py")
 or a test ("provisioning/test_secrets.py::test_default_secrets"). They're
 split in suites: bvt_tests are a few build verification tests that touch
-the whole stack (CI runs them first, as a gate), api_tests drive the
+the whole stack, run in the order listed (CI runs them first, as a gate), api_tests drive the
 firmware's API over ProtoMQ, and system_tests reprovision and reflash the
 board, so they're much slower. A test may be in bvt_tests and another suite:
 
@@ -336,6 +336,7 @@ def pytest_collection_modifyitems(config, items):
             deselected.append(item)
             continue
         item.stash[SHARED_FLASH] = _matches(test_id, api)
+        item.stash[TEST_ID] = test_id
         if skip and _matches(test_id, skip):
             item.add_marker(pytest.mark.skip(
                 reason=_skip_reason(entry, test_id)))
@@ -345,6 +346,15 @@ def pytest_collection_modifyitems(config, items):
         selected.append(item)
     if deselected:
         config.hook.pytest_deselected(items=deselected)
+    if config.getoption("suite") == "bvt" and run:
+        # bvt runs in the order the board entry lists its tests: each one
+        # builds on the last (bundle version, WiFi, MQTT, checkin, adds)
+        def bvt_order(item):
+            test_id = item.stash.get(TEST_ID, None)
+            return next((n for n, s in enumerate(run)
+                         if test_id and _matches(test_id, [s])), len(run))
+        items[:] = sorted(selected, key=bvt_order)
+        return
     # The api tests first, so their shared flash happens once, up front.
     items[:] = sorted(selected, key=lambda i: not i.stash.get(SHARED_FLASH, False))
 
@@ -913,6 +923,7 @@ class FlashState:
 
 # Whether a test is in the board entry's api_tests, which share one flash.
 SHARED_FLASH = pytest.StashKey[bool]()
+TEST_ID = pytest.StashKey[str]()
 # The api tests' flash: ((firmware, scenario, secrets text), FlashState),
 # or None once anything else flashed the board.
 _shared_flash = None

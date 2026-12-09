@@ -66,8 +66,8 @@ The HIL Host includes its own MQTT broker (ProtoMQ). It is designed to act exact
 6. Stops the broker and saves `<test>.serial.log` and `<test>.protomq.log`.
 
 **Suites:** each board entry lists `bvt_tests` (a few build verification
-tests that touch the whole stack: checkin, every component added at once,
-protobuf bundle version, MQTT), `api_tests` (component behaviour over the
+tests that touch the whole stack, run in the order listed: protobuf bundle
+version, WiFi, MQTT, checkin, every component added at once), `api_tests` (component behaviour over the
 API) and `system_tests` (provisioning, network and MQTT failure handling).
 CI runs bvt first and skips the rest if it fails; then api, then system.
 
