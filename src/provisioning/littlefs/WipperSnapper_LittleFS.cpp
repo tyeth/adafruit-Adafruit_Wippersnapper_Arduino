@@ -17,10 +17,14 @@
     defined(ARDUINO_ADAFRUIT_ITSYBITSY_ESP32) ||                               \
     defined(ARDUINO_ADAFRUIT_FEATHER_ESP32_V2) ||                              \
     defined(ARDUINO_ADAFRUIT_QTPY_ESP32_PICO) ||                               \
+    defined(ARDUINO_SPARKLEMOTION_ESP32) ||                                    \
+    defined(ARDUINO_SPARKLEMOTIONMINI_ESP32) ||                                \
+    defined(ARDUINO_SPARKLEMOTIONSTICK_ESP32) ||                               \
     defined(ARDUINO_ADAFRUIT_QTPY_ESP32C3) || defined(ARDUINO_ESP32_DEV) ||    \
     defined(ESP32_DEV) || defined(ARDUINO_ADAFRUIT_FEATHER_ESP32C6) ||         \
     defined(ARDUINO_DFROBOT_FIREBEETLE_2_ESP32C5) ||                           \
-    defined(WS_LILYGO_T_DONGLE_C5) || defined(ARDUINO_ESP32C5_DEV)
+    defined(WS_LILYGO_T_DONGLE_C5) || defined(ARDUINO_ESP32C5_DEV) ||          \
+    defined(ARDUINO_ESP32C3_DEV)
 #include "WipperSnapper_LittleFS.h"
 
 /*!
@@ -97,8 +101,9 @@ void WipperSnapper_LittleFS::parseSecrets() {
         convertFromJson(altnetworks[i], Ws->_multiNetworksV2[i]);
         WS_DEBUG_PRINT("Added SSID: ");
         WS_DEBUG_PRINTLNVAR(Ws->_multiNetworksV2[i].ssid);
-        WS_DEBUG_PRINT("PASS: ");
-        WS_DEBUG_PRINTLNVAR(Ws->_multiNetworksV2[i].pass);
+        WS_DEBUG_PRINT("PASS: (");
+        WS_DEBUG_PRINTVAR(strlen(Ws->_multiNetworksV2[i].pass));
+        WS_DEBUG_PRINTLN(" chars)");
       }
       Ws->_isWiFiMultiV2 = true;
     } else {
@@ -111,6 +116,15 @@ void WipperSnapper_LittleFS::parseSecrets() {
 
   // Extract a config struct from the JSON document
   Ws->_configV2 = doc.as<secretsConfig>();
+
+  // Parse the optional WiFi country, an invalid one is ignored
+  JsonVariantConst country = doc["network_type_wifi"]["network_country"];
+  // No USB drive on LittleFS boards, so no wipper_boot_out.txt to log to
+  if (!parseCountryCode(country, Ws->_configV2.network_country)) {
+    WS_DEBUG_PRINT("WARNING: network_country in secrets.json must be a two "
+                   "letter ISO 3166 code, such as \"GB\". Ignoring: ");
+    WS_DEBUG_PRINTLNVAR(country | "(not a string)");
+  }
 
   // Validate the config struct is not filled with default values
   if (strcmp(Ws->_configV2.aio_user, "YOUR_IO_USERNAME_HERE") == 0 ||

@@ -20,11 +20,13 @@
 #ifdef ARDUINO_ARCH_ESP32
 #include "wippersnapper.h"
 
+#include "../helpers/ws_helper_wifi_country.h"
 #include "Adafruit_MQTT.h"
 #include "Adafruit_MQTT_Client.h"
 #include "Arduino.h"
 #include "WiFi.h"
 #include "WiFiMulti.h"
+#include "esp_wifi.h"
 #include <NetworkClient.h>
 #include <NetworkClientSecure.h>
 extern wippersnapper *Ws; ///< Wippersnapper client instance
@@ -71,6 +73,7 @@ public:
     strncpy(_configV2.aio_user, aioUsername, sizeof(_configV2.aio_user));
     strncpy(_configV2.aio_url, brokerURL, sizeof(_configV2.aio_url));
     _configV2.io_port = brokerPort;
+    _configV2.network_country[0] = '\0';
   }
 
   /*!
@@ -121,6 +124,7 @@ public:
     WiFi.mode(WIFI_STA);
     WiFi.disconnect();
     delay(100);
+    set_wifi_country();
     _hiddenIdx = -1;
 
     // Perform a network scan, including hidden networks
@@ -202,6 +206,43 @@ public:
   }
 
   /*!
+  @brief   Sets the WiFi regulatory country from secrets.json, which
+           decides the channels scanned and joined (e.g. 12-13 in "GB").
+  @note    ESP-IDF stores the country in flash, so it is reset to the
+           default "01" (world safe, channels 1-11) when unset. Codes
+           outside the list shared with ESP8266 get "01" too.
+  */
+  void set_wifi_country() {
+    const char *country = "01";
+    if (strlen(Ws->_configV2.network_country) == 2) {
+      if (ws_wifi_country_channels(Ws->_configV2.network_country) > 0) {
+        country = Ws->_configV2.network_country;
+      } else {
+        WS_DEBUG_PRINT("ERROR: Unsupported WiFi country code: ");
+        WS_DEBUG_PRINTLNVAR(Ws->_configV2.network_country);
+      }
+    }
+
+    // Only write when it differs, as IDF stores it in flash
+    char current[4] = {0}; // IDF doesn't state its write size, allow cc[3]
+    if (esp_wifi_get_country_code(current) != ESP_OK ||
+        strncmp(current, country, 2) != 0) {
+      // 802.11d stays on, so a connected AP's country info still applies
+      if (esp_wifi_set_country_code(country, true) != ESP_OK) {
+        WS_DEBUG_PRINT("ERROR: Unable to set WiFi country: ");
+        WS_DEBUG_PRINTLNVAR(country);
+        // Don't keep a country left in flash by an earlier boot
+        if (strncmp(current, "01", 2) != 0)
+          esp_wifi_set_country_code("01", true);
+      }
+    }
+
+    wifi_country_t info = {};
+    if (esp_wifi_get_country(&info) == ESP_OK)
+      ws_print_wifi_country(info.cc, info.schan, info.nchan);
+  }
+
+  /*!
   @brief   Performs a directed scan (probe request) for a hidden network.
   @note    A `show_hidden` scan only reports hidden networks with an empty
            SSID, so it can't tell which hidden network (if any) is ours.
@@ -266,14 +307,16 @@ public:
               : _aio_root_ca_staging);
       Ws->_mqttV2 = new Adafruit_MQTT_Client(
           _mqtt_client_secure, Ws->_configV2.aio_url, Ws->_configV2.io_port,
-          clientID, Ws->_configV2.aio_user, Ws->_configV2.aio_key);
+          clientID, Ws->_configV2.aio_user, Ws->_configV2.aio_key,
+          WS_MQTT_BUFFER_SZ);
     } else {
       // Insecure connections require a NetworkClient object rather than a
       // NetworkClientSecure object
       _mqtt_client_insecure = new NetworkClient();
       Ws->_mqttV2 = new Adafruit_MQTT_Client(
           _mqtt_client_insecure, Ws->_configV2.aio_url, Ws->_configV2.io_port,
-          clientID, Ws->_configV2.aio_user, Ws->_configV2.aio_key);
+          clientID, Ws->_configV2.aio_user, Ws->_configV2.aio_key,
+          WS_MQTT_BUFFER_SZ);
     }
   }
 
@@ -436,10 +479,13 @@ protected:
       @brief  Disconnects from the wireless network.
       @param  wifi_off  If true, turns off WiFi radio. If false, keeps WiFi
                         driver initialized for quick reconnection.
+      @return  True if disconnected from the network, False otherwise.
   */
-  void _disconnect(bool wifi_off = true) {
-    WiFi.disconnect(wifi_off);
+  bool _disconnect(bool wifi_off = true) {
+    // Wait up to 500ms for the link to drop so the core reaches STA.end()
+    bool is_disconnected = WiFi.disconnect(wifi_off, false, 500);
     delay(500);
+    return is_disconnected;
   }
 };
 

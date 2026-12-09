@@ -51,7 +51,9 @@
 #ifdef ARDUINO_ARCH_ESP8266
 // ESP8266: Use F() macro to store string literals in Flash (PROGMEM)
 #define WS_DEBUG_PRINT(x)                                                      \
-  { WS_PRINTER.print(F(x)); } /**< Print debug message to serial (Flash) */
+  {                                                                            \
+    WS_PRINTER.print(F(x));                                                    \
+  } /**< Print debug message to serial (Flash) */
 #define WS_DEBUG_PRINTLN(x)                                                    \
   {                                                                            \
     WS_PRINTER.println(F(x));                                                  \
@@ -60,7 +62,9 @@
 #else
 // Other platforms: Standard variadic macros
 #define WS_DEBUG_PRINT(...)                                                    \
-  { WS_PRINTER.print(__VA_ARGS__); } /**< Print debug message to serial */
+  {                                                                            \
+    WS_PRINTER.print(__VA_ARGS__);                                             \
+  } /**< Print debug message to serial */
 #define WS_DEBUG_PRINTLN(...)                                                  \
   {                                                                            \
     WS_PRINTER.println(__VA_ARGS__);                                           \
@@ -70,23 +74,34 @@
 
 // Variable printing macros - use for non-string-literal arguments
 #define WS_DEBUG_PRINTVAR(...)                                                 \
-  { WS_PRINTER.print(__VA_ARGS__); } /**< Print variable to serial */
+  {                                                                            \
+    WS_PRINTER.print(__VA_ARGS__);                                             \
+  } /**< Print variable to serial */
 #define WS_DEBUG_PRINTLNVAR(...)                                               \
-  { WS_PRINTER.println(__VA_ARGS__); } /**< Print variable with newline */
+  {                                                                            \
+    WS_PRINTER.println(__VA_ARGS__);                                           \
+  } /**< Print variable with newline */
 #define WS_DEBUG_PRINTHEX(...)                                                 \
-  { WS_PRINTER.print(__VA_ARGS__, HEX); } /**< Print in hexadecimal */
+  {                                                                            \
+    WS_PRINTER.print(__VA_ARGS__, HEX);                                        \
+  } /**< Print in hexadecimal */
 
 #else
 #define WS_DEBUG_PRINT(...)                                                    \
-  {} /**< Debug print disabled */
+  {                                                                            \
+  } /**< Debug print disabled */
 #define WS_DEBUG_PRINTLN(...)                                                  \
-  {} /**< Debug println disabled */
+  {                                                                            \
+  } /**< Debug println disabled */
 #define WS_DEBUG_PRINTVAR(...)                                                 \
-  {} /**< Debug print variable disabled */
+  {                                                                            \
+  } /**< Debug print variable disabled */
 #define WS_DEBUG_PRINTLNVAR(...)                                               \
-  {} /**< Debug println variable disabled */
+  {                                                                            \
+  } /**< Debug println variable disabled */
 #define WS_DEBUG_PRINTHEX(...)                                                 \
-  {} /**< Debug print hex disabled */
+  {                                                                            \
+  } /**< Debug print hex disabled */
 #endif
 
 /*!
@@ -140,6 +155,7 @@
 // Components (API v2)
 #include "components/analog/controller.h"
 #include "components/checkin/model.h"
+#include "components/components/controller.h"
 #include "components/digital/controller.h"
 #include "components/display/controller.h"
 #include "components/ds18x20/controller.h"
@@ -165,7 +181,7 @@
 #endif
 
 #define WS_VERSION                                                             \
-  "2.0.0-alpha.0" ///< WipperSnapper app. version (semver-formatted)
+  "2.0.0-alpha.1" ///< WipperSnapper app. version (semver-formatted)
 
 // Timeouts and intervals
 #define WS_BROKER_KEEPALIVE_MS                                                 \
@@ -173,8 +189,13 @@
 #define WS_DEVICE_PING_MS                                                      \
   5000 ///< Interval at which device sends ping to broker, in milliseconds
 #define WS_TIMEOUT_WDT 60000 ///< App WDT timeout, in milliseconds
+#define WS_TIMEOUT_WAKE_CHECKIN                                                \
+  30000 ///< Max wait for a checkin response after a light sleep wake, in
+        ///< milliseconds. Must be below WS_TIMEOUT_WDT.
 #define WS_MQTT_POLL_TIMEOUT_MS                                                \
   10 ///< MQTT polling (processPackets()) timeout, in milliseconds
+#define WS_MQTT_BUFFER_SZ                                                      \
+  2048 ///< MQTT packet buffer (TX+RX) and B2D subscription buffer size, bytes
 #define WS_DEFAULT_OFFLINE_HEARTBEAT_INTERVAL_MS                               \
   60000 ///< Default offline mode heartbeat interval, in milliseconds
 
@@ -186,6 +207,7 @@ class Wippersnapper_FS;
 class WipperSnapper_LittleFS;
 class ws_sdcard;
 class CheckinModel;
+class ComponentsController;
 class ErrorHandler;
 class ExpanderController;
 class SensorModel;
@@ -237,9 +259,10 @@ public:
   virtual void set_ssid_pass();
   virtual ws_ssid_scan_t check_valid_ssid();
   virtual void _connect();
-  virtual void _disconnect(bool wifi_off = true);
+  virtual bool _disconnect(bool wifi_off = true);
   void connect();
-  void disconnect(bool wifi_off = true);
+  bool checkin(uint32_t timeout_ms = 0, bool wake = false);
+  bool disconnect(bool wifi_off = true);
   virtual void getMacAddr();
   virtual int32_t getRSSI();
   virtual void setupMQTTClient(const char *clientID);
@@ -287,7 +310,9 @@ public:
   // API v2 Components
   CheckinModel *CheckInModel = nullptr;  ///< Instance of CheckinModel class
   ErrorHandler *error_handler = nullptr; ///< Instance of ErrorHandler class
-  SensorModel *sensor_model = nullptr;   ///< Instance of SensorModel class
+  ComponentsController *_components_controller =
+      nullptr;                         ///< Instance of Components controller
+  SensorModel *sensor_model = nullptr; ///< Instance of SensorModel class
   DigitalController *digital_controller =
       nullptr; ///< Instance of Digital controller class
   AnalogController *analog_controller =
@@ -347,6 +372,10 @@ private:
 #if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2350)
   void loopSleep();
   void ResetAllControllerFlags();
+  unsigned long _loop_start_time =
+      0; ///< millis() when the current loopSleep() cycle started
+  bool _loop_timer_started =
+      false; ///< True once the current loopSleep() cycle's timer is armed
 #endif
   void blinkOfflineHeartbeat();
 

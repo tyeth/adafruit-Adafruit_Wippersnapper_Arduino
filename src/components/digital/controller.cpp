@@ -25,11 +25,21 @@ DigitalController::DigitalController() { _digital_model = new DigitalModel(); }
     @brief  DigitalController destructor
 */
 DigitalController::~DigitalController() {
+  RemoveAll();
+  delete _digital_model;
+}
+
+/*!
+    @brief  Removes every digital pin, as a checkin that applies its
+            response in full re-adds them.
+*/
+void DigitalController::RemoveAll() {
   for (size_t i = 0; i < _pins_input.size(); i++)
     delete _pins_input[i];
+  _pins_input.clear();
   for (size_t i = 0; i < _pins_output.size(); i++)
     delete _pins_output[i];
-  delete _digital_model;
+  _pins_output.clear();
 }
 
 /*!
@@ -56,6 +66,13 @@ bool DigitalController::Router(pb_istream_t *stream) {
     WS_DEBUG_PRINTLN("[digital] ERROR: Unable to decode Digital B2D envelope");
     return false;
   }
+
+  // A component change the saved checkin response may not have, see
+  // CheckinModel::NoteStandaloneChange()
+  if (b2d.which_payload == ws_digital_B2D_add_tag ||
+      b2d.which_payload == ws_digital_B2D_remove_tag ||
+      b2d.which_payload == ws_digital_B2D_modify_tag)
+    CheckinModel::NoteStandaloneChange(ws_signal_BrokerToDevice_digital_tag);
 
   // Route based on payload type
   bool res = false;
@@ -93,6 +110,31 @@ bool DigitalController::Router(pb_istream_t *stream) {
   }
 
   return res;
+}
+
+/*!
+    @brief  Removes every digital pin on an expander, before the expander
+            is removed, as the pins hold its driver.
+    @param  expander
+            The expander being removed.
+*/
+void DigitalController::RemovePinsOn(ExpanderHardware *expander) {
+  for (size_t i = 0; i < _pins_output.size();) {
+    if (_pins_output[i]->GetExpanderDriver() == expander) {
+      delete _pins_output[i];
+      _pins_output.erase(_pins_output.begin() + i);
+    } else {
+      i++;
+    }
+  }
+  for (size_t i = 0; i < _pins_input.size();) {
+    if (_pins_input[i]->GetExpanderDriver() == expander) {
+      delete _pins_input[i];
+      _pins_input.erase(_pins_input.begin() + i);
+    } else {
+      i++;
+    }
+  }
 }
 
 /*!
@@ -163,6 +205,16 @@ bool DigitalController::Handle_Digital_Add(ws_digital_Add *msg) {
     return false;
   }
 
+  // Reject a pull this platform's core can't set (e.g. a pull-down on
+  // ESP8266), rather than leaving the pin silently floating
+  bool is_output = (msg->gpio_direction == ws_digital_Direction_D_OUTPUT);
+  if (!is_output &&
+      !DigitalHardware::IsInputModeSupported(msg->gpio_direction)) {
+    Ws->error_handler->publishComponentError(
+        msg->pin, "Pull resistor not supported on this platform");
+    return false;
+  }
+
   // Remove existing pin if re-adding (destructor deinits hardware)
   RemovePin(pin_num, expander_drv);
 
@@ -179,7 +231,8 @@ bool DigitalController::Handle_Digital_Add(ws_digital_Add *msg) {
 
   // Add the pin to the controller's list of pins
   if (msg->gpio_direction == ws_digital_Direction_D_INPUT ||
-      msg->gpio_direction == ws_digital_Direction_D_INPUT_PULL_UP) {
+      msg->gpio_direction == ws_digital_Direction_D_INPUT_PULL_UP ||
+      msg->gpio_direction == ws_digital_Direction_D_INPUT_PULL_DOWN) {
     _pins_input.push_back(new_pin);
   } else if (msg->gpio_direction == ws_digital_Direction_D_OUTPUT) {
     _pins_output.push_back(new_pin);
@@ -260,6 +313,25 @@ bool DigitalController::QueryPinState(uint8_t pin_num,
     *direction = pin->GetDirection();
   if (value)
     *value = pin->GetPinValue();
+  return true;
+}
+
+/*!
+    @brief  Reports whether a host-MCU pin is registered with this controller
+            and, if so, its internal pull resistor direction. Used by the
+            sleep controller to configure an ext0 wakeup pin's pull.
+    @param  pin_num         The pin's number.
+    @param  pull_direction  Out: D_INPUT_PULL_UP, D_INPUT_PULL_DOWN, or
+                            D_INPUT (no pull).
+    @return True if the pin is registered with this controller, else False.
+*/
+bool DigitalController::getPinPullDirection(
+    uint8_t pin_num, ws_digital_Direction *pull_direction) {
+  DigitalHardware *pin = GetPin(pin_num, nullptr);
+  if (!pin)
+    return false;
+  if (pull_direction)
+    *pull_direction = pin->getPullDirection();
   return true;
 }
 

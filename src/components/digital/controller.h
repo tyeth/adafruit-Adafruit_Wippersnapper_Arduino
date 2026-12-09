@@ -32,6 +32,8 @@ public:
   DigitalController();
   ~DigitalController();
   bool Router(pb_istream_t *stream);
+  void RemovePinsOn(ExpanderHardware *expander);
+  void RemoveAll();
   bool Handle_Digital_Add(ws_digital_Add *msg);
   bool Handle_Digital_Remove(ws_digital_Remove *msg);
   bool Handle_Digital_Write(ws_digital_Write *msg);
@@ -41,6 +43,8 @@ public:
   void SetMaxDigitalPins(uint8_t max_digital_pins);
   bool QueryPinState(uint8_t pin_num, ws_digital_Direction *direction,
                      bool *value);
+  bool getPinPullDirection(uint8_t pin_num,
+                           ws_digital_Direction *pull_direction);
 
 private:
   bool EncodePublishPinEvent(DigitalHardware *pin);

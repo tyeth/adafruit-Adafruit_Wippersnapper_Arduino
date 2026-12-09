@@ -33,6 +33,8 @@ public:
   ~AnalogController();
   // Routing
   bool Router(pb_istream_t *stream);
+  void RemovePinsOn(ExpanderHardware *expander);
+  void RemoveAll();
   bool Handle_Analog_Add(ws_analog_Add *msg);
   bool Handle_Analog_Remove(ws_analog_Remove *msg);
   void update(bool force = false);
@@ -44,6 +46,8 @@ public:
   // Sleep Mode
   bool UpdateComplete();
   void ResetFlags();
+  bool getPinPullDirection(uint8_t pin_num,
+                           ws_digital_Direction *pull_direction);
 
 private:
   bool EncodePublishPinEvent(AnalogHardware *pin);

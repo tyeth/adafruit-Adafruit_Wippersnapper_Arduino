@@ -55,9 +55,18 @@ AnalogController::AnalogController() {
     @brief  Analog controller destructor
 */
 AnalogController::~AnalogController() {
+  RemoveAll();
+  delete _analog_model;
+}
+
+/*!
+    @brief  Removes every analog pin, as a checkin that applies its
+            response in full re-adds them.
+*/
+void AnalogController::RemoveAll() {
   for (size_t i = 0; i < _pins.size(); i++)
     delete _pins[i];
-  delete _analog_model;
+  _pins.clear();
 }
 
 /*!
@@ -92,6 +101,13 @@ bool AnalogController::Router(pb_istream_t *stream) {
     WS_DEBUG_PRINTLN("[analog] ERROR: Unable to decode Analog B2D envelope");
     return false;
   }
+
+  // A component change the saved checkin response may not have, see
+  // CheckinModel::NoteStandaloneChange()
+  if (b2d.which_payload == ws_analog_B2D_add_tag ||
+      b2d.which_payload == ws_analog_B2D_remove_tag ||
+      b2d.which_payload == ws_analog_B2D_modify_tag)
+    CheckinModel::NoteStandaloneChange(ws_signal_BrokerToDevice_analog_tag);
 
   // Route based on payload type
   bool res = false;
@@ -129,6 +145,23 @@ bool AnalogController::Router(pb_istream_t *stream) {
 }
 
 /*!
+    @brief  Removes every analog pin on an expander, before the expander is
+            removed, as the pins hold its driver.
+    @param  expander
+            The expander being removed.
+*/
+void AnalogController::RemovePinsOn(ExpanderHardware *expander) {
+  for (size_t i = 0; i < _pins.size();) {
+    if (_pins[i]->getExpander() == expander) {
+      delete _pins[i];
+      _pins.erase(_pins.begin() + i);
+    } else {
+      i++;
+    }
+  }
+}
+
+/*!
     @brief  Removes a pin from the vector by pin number.
             Deletes the pin object (destructor deinits hardware).
     @param  pin_num
@@ -160,6 +193,24 @@ AnalogHardware *AnalogController::GetPin(uint8_t pin_num,
       return _pins[i];
   }
   return nullptr;
+}
+
+/*!
+    @brief  Reports whether a host-MCU pin is registered with this controller
+            and, if so, its internal pull resistor direction. Used by the
+            sleep controller to configure an ext0 wakeup pin's pull.
+    @param  pin_num         The pin's number.
+    @param  pull_direction  Out: always D_INPUT (analog pins have no pull).
+    @return True if the pin is registered with this controller, else False.
+*/
+bool AnalogController::getPinPullDirection(
+    uint8_t pin_num, ws_digital_Direction *pull_direction) {
+  AnalogHardware *pin = GetPin(pin_num, nullptr);
+  if (!pin)
+    return false;
+  if (pull_direction)
+    *pull_direction = pin->getPullDirection();
+  return true;
 }
 
 /*!
